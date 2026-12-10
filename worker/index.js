@@ -1,0 +1,682 @@
+// ---------------------------------------------------------------------------
+//  سرورِ آنلاین — Cloudflare Worker + D1 + Freebuff Sites realtime
+//  قوانینِ بازی از game.js می‌آید (همان فایلِ سرورِ محلی)، اینجا فقط انتقال،
+//  ذخیره‌سازی و حضور است.
+// ---------------------------------------------------------------------------
+
+import { CASE } from '../server/case.js'
+import {
+  AUDIO_VOICES,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  REWIND_MS,
+  addMessage,
+  advance,
+  audioClock,
+  audioDuration,
+  audioView,
+  cleanName,
+  createRoom,
+  findPlayer,
+  publicError,
+  randomCode,
+  reconcileHost,
+  stateFor,
+  stopAudioAtEnd,
+} from '../server/game.js'
+
+const CONNECTED_WINDOW_MS = 45_000
+const LOBBY_GRACE_MS = 5 * 60_000
+const ROOM_TTL_MS = 6 * 60 * 60_000
+const MAX_BODY_BYTES = 32 * 1024
+
+const HEADERS = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Cache-Control': 'no-store',
+}
+
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: HEADERS })
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/* --------------------------------------------------------------- realtime */
+
+function hub(env) {
+  if (!env.REALTIME) throw new Error('realtime binding missing')
+  return env.REALTIME.get(env.REALTIME.idFromName('hub'))
+}
+
+async function realtimeCall(env, path, body) {
+  const response = await hub(env).fetch(
+    new Request(`https://realtime${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  )
+  if (!response.ok) throw new Error(`realtime ${path} failed (${response.status})`)
+  return response.json()
+}
+
+const realtimeRoom = (code) => `mystery-room:${code}`
+
+// پیامِ عمومی را همان لحظه به همه می‌فرستیم تا کلاینت‌ها بدونِ خواندنِ دوبارهٔ
+// وضعیت نشانش دهند. پیامِ خصوصی نمی‌رود؛ آن برای همهٔ اتاق پخش می‌شد.
+async function deliverMessage(env, code, message) {
+  try {
+    await realtimeCall(env, '/publish', {
+      room: realtimeRoom(code),
+      event: 'chat',
+      data: { message },
+    })
+  } catch {
+    // اگر نشد، تازه‌سازیِ معمولی پیام را می‌آورد.
+  }
+}
+
+async function broadcastChange(env, code) {
+  try {
+    await realtimeCall(env, '/publish', {
+      room: realtimeRoom(code),
+      event: 'changed',
+      data: { at: Date.now() },
+    })
+  } catch {
+    // Realtime is an accelerator, not the source of truth: clients also poll.
+  }
+}
+
+/* ------------------------------------------------------------------ store */
+
+let schemaReady = null
+
+function ensureSchema(env) {
+  if (!schemaReady) {
+    schemaReady = env.DB.exec(
+      'CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, data TEXT NOT NULL, rev INTEGER NOT NULL, updated_at INTEGER NOT NULL);\n' +
+        'CREATE INDEX IF NOT EXISTS rooms_updated_at ON rooms (updated_at);',
+    )
+      .then(() => true)
+      .catch((error) => {
+        schemaReady = null
+        throw error
+      })
+  }
+  return schemaReady
+}
+
+async function readRoom(env, code) {
+  const row = await env.DB.prepare('SELECT data, rev FROM rooms WHERE code = ?')
+    .bind(code)
+    .first()
+  if (!row) return null
+  return { room: JSON.parse(row.data), rev: Number(row.rev) || 0 }
+}
+
+async function writeRoom(env, room, rev, now) {
+  room.updatedAt = now
+  const result = await env.DB.prepare(
+    'UPDATE rooms SET data = ?, rev = ?, updated_at = ? WHERE code = ? AND rev = ?',
+  )
+    .bind(JSON.stringify(room), rev + 1, now, room.code, rev)
+    .run()
+  return (result.meta?.changes ?? 0) > 0
+}
+
+async function pruneRooms(env) {
+  await env.DB.prepare('DELETE FROM rooms WHERE updated_at < ?')
+    .bind(Date.now() - ROOM_TTL_MS)
+    .run()
+}
+
+// صندلی‌های مرده را همان‌جا که اتاق خوانده می‌شود آزاد می‌کند: در اتاقِ انتظار
+// بعد از چند دقیقه، و در بازی فقط وضعیتِ «قطع» را نشان می‌دهد (صندلی می‌ماند).
+function normalizePresence(room, callerId, now) {
+  for (const player of room.players) {
+    if (player.id === callerId) player.lastSeen = now
+    player.connected = now - (Number(player.lastSeen) || 0) < CONNECTED_WINDOW_MS
+  }
+  if (room.phase === 'lobby') {
+    const kept = room.players.filter(
+      (p) => p.connected || now - (Number(p.lastSeen) || 0) < LOBBY_GRACE_MS,
+    )
+    if (kept.length !== room.players.length) {
+      room.players = kept
+    }
+  }
+  reconcileHost(room, now)
+}
+
+// خواندن → تغییر → نوشتن با نسخهٔ اتمی؛ اگر دو درخواست هم‌زمان بودند، دوباره.
+async function mutateRoom(env, code, playerId, run) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const current = await readRoom(env, code)
+    if (!current) return { ok: false, reason: 'room-gone', error: 'اتاقی با این کد پیدا نشد.' }
+    const { room, rev } = current
+    const now = Date.now()
+    normalizePresence(room, playerId, now)
+
+    const player = playerId ? findPlayer(room, playerId) : null
+    // پایانِ نوار باید ذخیره شود؛ وگرنه هر خواندن دوباره «در حالِ پخش» می‌بیند.
+    stopAudioAtEnd(room, now)
+    const outcome = run(room, player, now)
+    if (outcome?.error) {
+      return { ok: false, error: outcome.error, reason: outcome.reason }
+    }
+    if (outcome?.stop) return { ...outcome, ok: outcome.ok !== false, room, player }
+
+    if (room.players.length === 0) {
+      await env.DB.prepare('DELETE FROM rooms WHERE code = ?').bind(code).run()
+      return { ok: true, room: null }
+    }
+
+    if (!(await writeRoom(env, room, rev, now))) {
+      await sleep(12 + Math.floor(Math.random() * 45))
+      continue
+    }
+    if (outcome?.publish !== false) await broadcastChange(env, code)
+    return { ok: true, room, player, now }
+  }
+  return { ok: false, error: 'اتاق شلوغ شد؛ یک لحظه بعد دوباره تلاش کنید.' }
+}
+
+/* -------------------------------------------------------------------- rpc */
+
+function reply(result, extra) {
+  if (!result.ok) return { ok: false, error: result.error }
+  if (result.code === 'room-missing') return { ok: false, error: result.error }
+  if (!result.room) return { ok: true }
+  const viewer = result.player ?? result.room.players[0]
+  return { ok: true, state: stateFor(result.room, viewer), ...extra }
+}
+
+async function createRoomRpc(env, payload) {
+  await ensureSchema(env)
+  const name = cleanName(payload.name)
+  if (name.length < 2) return publicError('اسم باید دستِ‌کم دو حرف باشد.')
+
+  const now = Date.now()
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const code = randomCode()
+    const room = createRoom({ code, name, targetPlayers: payload.targetPlayers, now })
+    addMessage(room, { kind: 'system', from: null, fromName: '', text: `${name} اتاق را ساخت.` }, now)
+    try {
+      await env.DB.prepare(
+        'INSERT INTO rooms (code, data, rev, updated_at) VALUES (?, ?, 1, ?)',
+      )
+        .bind(code, JSON.stringify(room), now)
+        .run()
+      await pruneRooms(env).catch(() => {})
+      const host = room.players[0]
+      return {
+        ok: true,
+        code,
+        playerId: host.id,
+        state: stateFor(room, host),
+      }
+    } catch (error) {
+      if (!String(error?.message ?? error).includes('UNIQUE')) throw error
+    }
+  }
+  return publicError('کدِ اتاق آزاد پیدا نشد؛ یک بار دیگر تلاش کنید.')
+}
+
+async function joinRoomRpc(env, payload) {
+  await ensureSchema(env)
+  const code = String(payload.code ?? '').toUpperCase().trim()
+  const name = cleanName(payload.name)
+  if (name.length < 2) return publicError('اسم باید دستِ‌کم دو حرف باشد.')
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const current = await readRoom(env, code)
+    if (!current) return publicError('اتاقی با این کد پیدا نشد.')
+    const { room, rev } = current
+    const now = Date.now()
+    normalizePresence(room, null, now)
+    if (room.phase !== 'lobby') return publicError('این بازی شروع شده است.')
+    if (room.players.length >= room.targetPlayers) {
+      return publicError('اتاق پر است. از میزبان بخواهید تعداد بازیکن‌ها را بالا ببرد.')
+    }
+    if (room.players.some((p) => p.name === name)) {
+      return publicError('این اسم در اتاق هست؛ یک اسم دیگر انتخاب کنید.')
+    }
+    const player = {
+      id: crypto.randomUUID(),
+      name,
+      socketId: null,
+      isHost: false,
+      ready: false,
+      connected: true,
+      bundle: [],
+      joinedAt: now,
+      lastSeen: now,
+    }
+    room.players.push(player)
+    addMessage(room, { kind: 'system', from: null, fromName: '', text: `${name} وارد اتاق شد.` }, now)
+    if (!(await writeRoom(env, room, rev, now))) {
+      await sleep(12 + Math.floor(Math.random() * 45))
+      continue
+    }
+    await broadcastChange(env, code)
+    return { ok: true, code, playerId: player.id, state: stateFor(room, player) }
+  }
+  return publicError('اتاق شلوغ شد؛ یک لحظه بعد دوباره تلاش کنید.')
+}
+
+// خواندنِ وضعیت نباید هر بار بنویسد؛ نوشتن در D1 حدودِ نیم‌ثانیه طول می‌کشد و
+// همان بود که پیام‌ها را دیر می‌رساند. فقط وقتی چیزی عوض شده یا وقتِ تازه‌سازیِ
+// حضور است، می‌نویسیم.
+const PRESENCE_WRITE_MS = 15_000
+
+async function stateRpc(env, code, playerId) {
+  const current = await readRoom(env, code)
+  if (!current) {
+    return { ok: false, code: 'room-missing', error: 'اتاقی با این کد پیدا نشد.' }
+  }
+  const { room, rev } = current
+  const now = Date.now()
+  const player = findPlayer(room, playerId)
+  if (!player) {
+    return { ok: false, code: 'not-member', error: 'نشستِ تو در این اتاق پیدا نشد.' }
+  }
+
+  const beforeHost = room.hostId
+  const beforeConnected = room.players.map((p) => (p.connected ? 1 : 0)).join('')
+  const beforeCount = room.players.length
+  const beforePlaying = Boolean(room.audio?.playing)
+  const beforeSeen = Number(player.lastSeen) || 0
+
+  normalizePresence(room, playerId, now)
+  stopAudioAtEnd(room, now)
+
+  const seenStale = now - beforeSeen > PRESENCE_WRITE_MS
+  const changed =
+    seenStale ||
+    room.hostId !== beforeHost ||
+    room.players.length !== beforeCount ||
+    room.players.map((p) => (p.connected ? 1 : 0)).join('') !== beforeConnected ||
+    Boolean(room.audio?.playing) !== beforePlaying
+
+  if (changed) {
+    const saved = await writeRoom(env, room, rev, now).catch(() => false)
+    // اگر نسخه عوض شده بود، وضعیتِ تازه را به هر حال می‌دهیم؛ خواندنِ دوباره
+    // هزینهٔ اضافه دارد و درخواستِ بعدی خودش تازه می‌کند.
+    if (saved && room.hostId !== beforeHost) await broadcastChange(env, code)
+  }
+  return { ok: true, state: stateFor(room, player, now) }
+}
+
+/* --------------------------------------------------------------- endpoint */
+
+async function handleApi(request, env, url) {
+  await ensureSchema(env)
+  if (url.pathname === '/api/health') return json({ ok: true, live: Boolean(env.REALTIME) })
+  if (url.pathname === '/api/realtime/ticket') return handleTicket(request, env)
+  // فقط جای صدا را برمی‌گرداند؛ برای هم‌ترازیِ سریعِ پخش بین بازیکن‌ها.
+  if (url.pathname === '/api/audio') {
+    if (request.method !== 'GET') return json({ ok: false, error: 'method' }, 405)
+    const code = String(url.searchParams.get('code') ?? '').toUpperCase().trim()
+    const playerId = String(url.searchParams.get('playerId') ?? '')
+    if (!code || !playerId) return json({ ok: false, error: 'نشستِ بازی ناقص است.' }, 400)
+    const current = await readRoom(env, code)
+    if (!current) return json({ ok: false, error: 'room-gone' }, 404)
+    const player = findPlayer(current.room, playerId)
+    if (!player) return json({ ok: false, error: 'not-member' }, 403)
+    const now = Date.now()
+    const wasPlaying = current.room.audio?.playing
+    stopAudioAtEnd(current.room, now)
+    if (wasPlaying && !current.room.audio.playing) {
+      await writeRoom(env, current.room, current.rev, now).catch(() => {})
+    }
+    return json({
+      ok: true,
+      audio: audioView(current.room, player, now),
+      hostId: current.room.hostId,
+    })
+  }
+  if (url.pathname === '/api/state') {
+    if (request.method !== 'GET') return json({ ok: false, error: 'method' }, 405)
+    const code = String(url.searchParams.get('code') ?? '').toUpperCase().trim()
+    const playerId = String(url.searchParams.get('playerId') ?? '')
+    if (!code || !playerId) return json({ ok: false, error: 'نشستِ بازی ناقص است.' }, 400)
+    const result = await stateRpc(env, code, playerId)
+    if (result.code) return json(result, 404)
+    return json(result)
+  }
+  if (url.pathname === '/api/rpc') {
+    if (request.method !== 'POST') return json({ ok: false, error: 'method' }, 405)
+    const origin = request.headers.get('Origin')
+    if (origin && origin !== url.origin && origin !== env.APP_ORIGIN) {
+      return json({ ok: false, error: 'origin' }, 403)
+    }
+    const text = await request.text()
+    if (text.length > MAX_BODY_BYTES) return json({ ok: false, error: 'payload' }, 413)
+    let body
+    try {
+      body = JSON.parse(text)
+    } catch {
+      return json({ ok: false, error: 'payload' }, 400)
+    }
+    return json(await handleRpc(env, body))
+  }
+  return json({ ok: false, error: 'not found' }, 404)
+}
+
+async function handleTicket(request, env) {
+  if (request.method !== 'POST') return json({ ok: false, error: 'method' }, 405)
+  const origin = request.headers.get('Origin')
+  const url = new URL(request.url)
+  if (origin && origin !== url.origin && origin !== env.APP_ORIGIN) {
+    return json({ ok: false, error: 'origin' }, 403)
+  }
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return json({ ok: false, error: 'payload' }, 400)
+  }
+  const code = String(body?.code ?? '').toUpperCase().trim()
+  const playerId = String(body?.playerId ?? '')
+  if (!code || !playerId) return json({ ok: false, error: 'membership' }, 400)
+
+  const current = await readRoom(env, code)
+  if (!current) return json({ ok: false, error: 'room_not_found' }, 404)
+  if (!findPlayer(current.room, playerId)) {
+    return json({ ok: false, error: 'not_a_member' }, 403)
+  }
+
+  try {
+    const ticket = await realtimeCall(env, '/ticket', {
+      room: realtimeRoom(code),
+      userId: playerId,
+      origin: env.APP_ORIGIN || url.origin,
+      publish: false,
+      presence: false,
+    })
+    return json(ticket)
+  } catch {
+    return json({ ok: false, error: 'realtime_unavailable' }, 503)
+  }
+}
+
+async function handleRpc(env, body) {
+  const event = String(body?.event ?? '')
+  const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {}
+  const session = body?.session && typeof body.session === 'object' ? body.session : {}
+  const code = String(session.code ?? '').toUpperCase().trim()
+  const playerId = String(session.playerId ?? '')
+
+  if (event === 'room:create') return createRoomRpc(env, payload)
+  if (event === 'room:join') return joinRoomRpc(env, payload)
+  if (!code || !playerId) return publicError('نشستِ بازی پیدا نشد. دوباره وارد اتاق شوید.')
+
+  const fail = (result) =>
+    result.ok
+      ? reply(result, { code, playerId })
+      : { ok: false, error: result.error, reason: result.reason }
+
+  switch (event) {
+    case 'room:resume':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'اتاق یا بازیکن پیدا نشد.', reason: 'session-gone' }
+        return {}
+      }))
+
+    case 'room:leave':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { stop: true, ok: true, room: null }
+        if (room.phase === 'lobby') {
+          room.players = room.players.filter((p) => p.id !== player.id)
+          addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} اتاق را ترک کرد.` }, now)
+        } else {
+          player.connected = false
+          player.lastSeen = 0
+          addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} ارتباطش قطع شد.` }, now)
+        }
+        reconcileHost(room, now)
+        return {}
+      }))
+
+    case 'room:target':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId || room.phase !== 'lobby') {
+          return { error: 'فقط میزبان در اتاقِ انتظار می‌تواند تعداد را عوض کند.' }
+        }
+        const next = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Number(payload.count) || room.targetPlayers))
+        if (next < room.players.length) {
+          return { error: 'تعداد نمی‌تواند از بازیکن‌های حاضر کمتر باشد.' }
+        }
+        room.targetPlayers = next
+        return {}
+      }))
+
+    case 'audio:control':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'دکمهٔ صدا فقط دستِ میزبان است.' }
+        const audio = room.audio
+        audio.position = audioClock(audio, now)
+        audio.at = now
+        const duration = audioDuration(audio)
+
+        if (payload.action === 'play') {
+          const wanted = Number(payload.position)
+          audio.position = Number.isFinite(wanted)
+            ? Math.min(Math.max(0, wanted), duration)
+            : audio.position
+          if (audio.position >= duration) audio.position = 0
+          audio.playing = true
+        } else if (payload.action === 'pause') {
+          audio.playing = false
+        } else if (payload.action === 'rewind') {
+          audio.position = Math.max(0, audio.position - REWIND_MS)
+        } else if (payload.action === 'restart') {
+          audio.position = 0
+          audio.playing = true
+        } else if (payload.action === 'voice') {
+          const voice = AUDIO_VOICES.includes(payload.voice) ? payload.voice : 'mard'
+          if (voice !== audio.voice) {
+            audio.voice = voice
+            audio.position = 0
+          }
+        } else {
+          return { error: 'دستورِ صدا ناشناخته است.' }
+        }
+        audio.at = now
+        return {}
+      }))
+
+    case 'audio:request':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id === room.hostId) {
+          return { error: 'تو میزبان هستی؛ خودت می‌توانی نگه داری.' }
+        }
+        if (room.audio.requests[player.id]) return { publish: false }
+        room.audio.requests[player.id] = { playerId: player.id, name: player.name, at: now }
+        return {}
+      }))
+
+    case 'audio:respond':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) {
+          return { error: 'فقط میزبان می‌تواند به درخواستِ صدا جواب بدهد.' }
+        }
+        const targetId = String(payload.playerId ?? '')
+        const request = room.audio.requests[targetId]
+        if (!request) return { error: 'این درخواست دیگر باز نیست.' }
+        delete room.audio.requests[targetId]
+        if (payload.accept === true) {
+          room.audio.position = audioClock(room.audio, now)
+          room.audio.playing = false
+          room.audio.at = now
+          addMessage(
+            room,
+            {
+              kind: 'system',
+              from: null,
+              fromName: '',
+              text: `میزبان به درخواستِ ${request.name} صدا را نگه داشت.`,
+            },
+            now,
+          )
+        }
+        return {}
+      }))
+
+    case 'game:advance':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'فقط میزبان می‌تواند مرحله را عوض کند.' }
+        if (room.phase === 'lobby' && room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
+          return { error: 'برای شروع دستِ‌کم دو بازیکن لازم است.' }
+        }
+        advance(room)
+        return {}
+      }))
+
+    case 'secret:ready':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (room.phase !== 'secrets') return { error: 'الان وقتِ خواندنِ کارت نیست.' }
+        player.ready = true
+        if (room.players.every((p) => p.ready)) advance(room)
+        return {}
+      }))
+
+    case 'chat:send': {
+      const sent = await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        const text = String(payload.text ?? '').trim().slice(0, 500)
+        if (!text) return { publish: false }
+        addMessage(room, { kind: 'public', from: player.id, fromName: player.name, text })
+        // پخشِ «چیزی عوض شد» برای پیام لازم نیست؛ خودِ پیام پخش می‌شود و دو
+        // رفت‌وبرگشتِ اضافی فقط پیام را دیر می‌کند.
+        return { publish: false }
+      })
+      if (sent.ok && sent.room) {
+        const last = sent.room.messages[sent.room.messages.length - 1]
+        if (last && last.kind === 'public' && last.text === String(payload.text ?? '').trim().slice(0, 500)) {
+          await deliverMessage(env, code, last)
+        }
+      }
+      return fail(sent)
+    }
+
+    case 'dm:send':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        const text = String(payload.text ?? '').trim().slice(0, 500)
+        const target = findPlayer(room, String(payload.to ?? ''))
+        if (!text) return { error: 'پیام خالی است.' }
+        if (!target || target.id === player.id) return { error: 'گیرندهٔ پیام پیدا نشد.' }
+        if (room.phase === 'lobby') return { error: 'پیامِ خصوصی وقتی بازی شروع شود باز می‌شود.' }
+        addMessage(room, {
+          kind: 'dm',
+          from: player.id,
+          fromName: player.name,
+          to: target.id,
+          toName: target.name,
+          text,
+        })
+        return {}
+      }))
+
+    case 'game:choice':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (room.phase !== 'choice') return { error: 'الان وقتِ انتخاب نیست.' }
+        const validA = CASE.choices.a.options.some((o) => o.id === payload.a)
+        const validB = CASE.choices.b.options.some((o) => o.id === payload.b)
+        if (!validA || !validB) return { error: 'انتخاب معتبر نیست.' }
+        room.choiceVotes[player.id] = { a: payload.a, b: payload.b }
+        return {}
+      }))
+
+    case 'game:vote':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (room.phase !== 'vote') return { error: 'الان وقتِ رأی نیست.' }
+        const validCulprit = CASE.suspects.some((s) => s.id === payload.culprit)
+        const validMisleader = room.players.some((p) => p.id === payload.misleader)
+        if (!validCulprit) return { error: 'یک مظنون را انتخاب کنید.' }
+        if (!validMisleader) return { error: 'حدسِ گمراه‌کننده را انتخاب کنید.' }
+        room.finalVotes[player.id] = { culprit: payload.culprit, misleader: payload.misleader }
+        return {}
+      }))
+
+    default:
+      return publicError('درخواستِ ناشناخته.')
+  }
+}
+
+// فایل‌های صدا با پشتیبانی از Range سرو می‌شوند؛ بدونِ آن مرورگر نمی‌تواند
+// وسطِ نوار بپرد و «از همان جای فعلی» برای بازیکنِ تازه کار نمی‌کند.
+async function audioResponse(request, env, url) {
+  const file = url.pathname.replace('/api/media/', '/audio/')
+  const asset = await env.ASSETS.fetch(new Request(`${url.origin}${file}`, { method: 'GET' }))
+  if (!asset.ok) return null
+  const body = await asset.arrayBuffer()
+  const size = body.byteLength
+  const headers = {
+    'Content-Type': asset.headers.get('Content-Type') || 'audio/mpeg',
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=86400',
+  }
+  const etag = asset.headers.get('ETag')
+  if (etag) headers.ETag = etag
+
+  const range = request.headers.get('Range')
+  if (!range) {
+    return new Response(request.method === 'HEAD' ? null : body, {
+      headers: { ...headers, 'Content-Length': String(size) },
+    })
+  }
+
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+  let start = match && match[1] !== '' ? Number(match[1]) : null
+  let end = match && match[2] !== '' ? Number(match[2]) : null
+  if (!match || (start === null && end === null)) {
+    return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+  }
+  if (start === null) {
+    start = Math.max(0, size - end)
+    end = size - 1
+  } else {
+    end = end === null ? size - 1 : Math.min(end, size - 1)
+  }
+  if (start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+  }
+  const slice = body.slice(start, end + 1)
+  return new Response(request.method === 'HEAD' ? null : slice, {
+    status: 206,
+    headers: {
+      ...headers,
+      'Content-Range': `bytes ${start}-${end}/${size}`,
+      'Content-Length': String(slice.byteLength),
+    },
+  })
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    // صدا از مسیرِ /api/media می‌آید تا درخواست از خودِ Worker رد شود، نه از سروِ
+    // مستقیمِ فایل‌های استاتیک (که Range را نادیده می‌گیرد).
+    if (url.pathname.startsWith('/api/media/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      const audio = await audioResponse(request, env, url).catch(() => null)
+      if (audio) return audio
+    }
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await handleApi(request, env, url)
+      } catch (error) {
+        console.error('api failed', url.pathname, error)
+        return json({ ok: false, error: 'سرور در دسترس نیست. یک بار دیگر تلاش کنید.' }, 500)
+      }
+    }
+    return env.ASSETS.fetch(request)
+  },
+}

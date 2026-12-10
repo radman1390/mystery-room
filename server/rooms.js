@@ -1,0 +1,376 @@
+// ---------------------------------------------------------------------------
+//  لایهٔ سوکتِ سرورِ محلی — اتاق‌ها در حافظه، قوانین در game.js
+//  تمامِ وضعیت روی سرور است؛ کلاینت فقط نمایش می‌دهد.
+// ---------------------------------------------------------------------------
+
+import { CASE } from './case.js'
+import {
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  addMessage,
+  advance,
+  assignCards,
+  cleanName,
+  audioDuration,
+  audioClock,
+  createRoom,
+  findPlayer,
+  publicError,
+  randomCode,
+  reconcileHost,
+  resetToLobby,
+  REWIND_MS,
+  stateFor,
+  AUDIO_VOICES,
+} from './game.js'
+
+const LOBBY_GRACE_MS = 30_000
+
+const rooms = new Map()
+
+function makeCode() {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const code = randomCode()
+    if (!rooms.has(code)) return code
+  }
+  throw new Error('room-code-exhausted')
+}
+
+function findPlayerBySocket(room, socketId) {
+  return room.players.find((p) => p.socketId === socketId) || null
+}
+
+function emitState(io, room) {
+  room.updatedAt = Date.now()
+  room.players.forEach((player) => {
+    if (!player.socketId) return
+    io.to(player.socketId).emit('state', stateFor(room, player))
+  })
+}
+
+// صندلیِ یک بازیکنِ قطع‌شده در اتاقِ انتظار برای مدتِ کوتاهی نگه داشته می‌شود
+// تا اگر فقط اتصالش لرزید، با همان شناسه برگردد؛ بعد از آن صندلی آزاد می‌شود.
+function holdLobbySeat(io, room, player) {
+  clearTimeout(player.dropTimer)
+  player.dropTimer = setTimeout(() => {
+    if (room.phase !== 'lobby' || player.connected) return
+    room.players = room.players.filter((p) => p.id !== player.id)
+    if (room.players.length === 0) {
+      rooms.delete(room.code)
+      return
+    }
+    addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} از اتاق خارج شد.` })
+    reconcileHost(room)
+    emitState(io, room)
+  }, LOBBY_GRACE_MS)
+  player.dropTimer.unref?.()
+}
+
+export function attachGame(io) {
+  io.on('connection', (socket) => {
+    const joinRoom = ({ code, playerId }) => {
+      const room = rooms.get(String(code || '').toUpperCase())
+      if (!room) return null
+      const player = findPlayer(room, playerId)
+      if (!player) return null
+      clearTimeout(player.dropTimer)
+      player.dropTimer = null
+      player.socketId = socket.id
+      player.connected = true
+      player.lastSeen = Date.now()
+      socket.data.code = room.code
+      socket.data.playerId = player.id
+      socket.join(room.code)
+      return { room, player }
+    }
+
+    socket.on('room:create', ({ name, targetPlayers } = {}, ack) => {
+      const nickname = cleanName(name)
+      if (nickname.length < 2) {
+        return ack?.(publicError('اسم باید دستِ‌کم دو حرف باشد.'))
+      }
+      const room = createRoom({ code: makeCode(), name: nickname, targetPlayers })
+      const player = room.players[0]
+      rooms.set(room.code, room)
+      socket.join(room.code)
+      player.socketId = socket.id
+      socket.data.code = room.code
+      socket.data.playerId = player.id
+      addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} اتاق را ساخت.` })
+      emitState(io, room)
+      ack?.({ ok: true, code: room.code, playerId: player.id })
+    })
+
+    socket.on('room:join', ({ code, name } = {}, ack) => {
+      const room = rooms.get(String(code || '').toUpperCase().trim())
+      if (!room) return ack?.(publicError('اتاقی با این کد پیدا نشد.'))
+      const nickname = cleanName(name)
+      if (nickname.length < 2) return ack?.(publicError('اسم باید دستِ‌کم دو حرف باشد.'))
+      if (room.phase !== 'lobby') return ack?.(publicError('این بازی شروع شده است.'))
+      if (room.players.length >= room.targetPlayers) {
+        return ack?.(publicError('اتاق پر است. از میزبان بخواهید تعداد بازیکن‌ها را بالا ببرد.'))
+      }
+      if (room.players.some((p) => p.name === nickname)) {
+        return ack?.(publicError('این اسم در اتاق هست؛ یک اسم دیگر انتخاب کنید.'))
+      }
+      const player = {
+        id: crypto.randomUUID(),
+        name: nickname,
+        socketId: socket.id,
+        isHost: false,
+        ready: false,
+        connected: true,
+        bundle: [],
+        joinedAt: Date.now(),
+        lastSeen: Date.now(),
+      }
+      room.players.push(player)
+      socket.join(room.code)
+      socket.data.code = room.code
+      socket.data.playerId = player.id
+      addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} وارد اتاق شد.` })
+      emitState(io, room)
+      ack?.({ ok: true, code: room.code, playerId: player.id })
+    })
+
+    socket.on('room:resume', ({ code, playerId } = {}, ack) => {
+      const joined = joinRoom({ code, playerId })
+      if (!joined) return ack?.(publicError('اتاق یا بازیکن پیدا نشد.'))
+      reconcileHost(joined.room)
+      emitState(io, joined.room)
+      ack?.({ ok: true, code: joined.room.code, playerId: joined.player.id })
+    })
+
+    const withRoom = (fn) => {
+      const room = rooms.get(socket.data.code)
+      if (!room) return
+      const player = findPlayerBySocket(room, socket.id)
+      if (!player) return
+      fn(room, player)
+    }
+
+    socket.on('room:leave', () => {
+      withRoom((room, player) => {
+        clearTimeout(player.dropTimer)
+        player.dropTimer = null
+        if (room.phase === 'lobby') {
+          room.players = room.players.filter((p) => p.id !== player.id)
+          addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} اتاق را ترک کرد.` })
+        } else {
+          player.connected = false
+          player.socketId = null
+          addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} ارتباطش قطع شد.` })
+        }
+        socket.leave(room.code)
+        socket.data.code = null
+        socket.data.playerId = null
+        if (room.players.length === 0) {
+          rooms.delete(room.code)
+          return
+        }
+        reconcileHost(room)
+        emitState(io, room)
+      })
+    })
+
+    socket.on('room:target', ({ count } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId || room.phase !== 'lobby') {
+          return ack?.(publicError('فقط میزبان در اتاقِ انتظار می‌تواند تعداد را عوض کند.'))
+        }
+        const next = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Number(count) || room.targetPlayers))
+        if (next < room.players.length) {
+          return ack?.(publicError('تعداد نمی‌تواند از بازیکن‌های حاضر کمتر باشد.'))
+        }
+        room.targetPlayers = next
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('game:advance', (_payload, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) {
+          return ack?.(publicError('فقط میزبان می‌تواند مرحله را عوض کند.'))
+        }
+        if (room.phase === 'lobby' && room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
+          return ack?.(publicError('برای شروع دستِ‌کم دو بازیکن لازم است.'))
+        }
+        advance(room)
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('secret:ready', (_payload, ack) => {
+      withRoom((room, player) => {
+        if (room.phase !== 'secrets') return ack?.(publicError('الان وقتِ خواندنِ کارت نیست.'))
+        player.ready = true
+        if (room.players.every((p) => p.ready)) {
+          advance(room)
+        }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('chat:send', ({ text } = {}, ack) => {
+      withRoom((room, player) => {
+        const body = String(text ?? '').trim().slice(0, 500)
+        if (!body) return
+        addMessage(room, { kind: 'public', from: player.id, fromName: player.name, text: body })
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('dm:send', ({ to, text } = {}, ack) => {
+      withRoom((room, player) => {
+        const body = String(text ?? '').trim().slice(0, 500)
+        const target = findPlayer(room, String(to || ''))
+        if (!body) return ack?.(publicError('پیام خالی است.'))
+        if (!target || target.id === player.id) return ack?.(publicError('گیرندهٔ پیام پیدا نشد.'))
+        if (room.phase === 'lobby') {
+          return ack?.(publicError('پیامِ خصوصی وقتی بازی شروع شود باز می‌شود.'))
+        }
+        addMessage(room, {
+          kind: 'dm',
+          from: player.id,
+          fromName: player.name,
+          to: target.id,
+          toName: target.name,
+          text: body,
+        })
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('game:choice', ({ a, b } = {}, ack) => {
+      withRoom((room, player) => {
+        if (room.phase !== 'choice') return ack?.(publicError('الان وقتِ انتخاب نیست.'))
+        const validA = CASE.choices.a.options.some((o) => o.id === a)
+        const validB = CASE.choices.b.options.some((o) => o.id === b)
+        if (!validA || !validB) return ack?.(publicError('انتخاب معتبر نیست.'))
+        room.choiceVotes[player.id] = { a, b }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('game:vote', ({ culprit, misleader } = {}, ack) => {
+      withRoom((room, player) => {
+        if (room.phase !== 'vote') return ack?.(publicError('الان وقتِ رأی نیست.'))
+        const validCulprit = CASE.suspects.some((s) => s.id === culprit)
+        const validMisleader = room.players.some((p) => p.id === misleader)
+        if (!validCulprit) return ack?.(publicError('یک مظنون را انتخاب کنید.'))
+        if (!validMisleader) return ack?.(publicError('حدسِ گمراه‌کننده را انتخاب کنید.'))
+        room.finalVotes[player.id] = { culprit, misleader }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // روایتِ صوتی: فقط میزبان کنترل می‌کند؛ بقیه فقط می‌توانند درخواست بدهند.
+    socket.on('audio:control', ({ action, position, voice } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) {
+          return ack?.(publicError('دکمهٔ صدا فقط دستِ میزبان است.'))
+        }
+        const audio = room.audio
+        const now = Date.now()
+        audio.position = audioClock(audio, now)
+        audio.at = now
+        const dur = audioDuration(audio)
+
+        if (action === 'play') {
+          const wanted = Number(position)
+          audio.position = Number.isFinite(wanted)
+            ? Math.min(Math.max(0, wanted), dur)
+            : audio.position
+          if (audio.position >= dur) audio.position = 0
+          audio.playing = true
+        } else if (action === 'pause') {
+          audio.playing = false
+        } else if (action === 'rewind') {
+          audio.position = Math.max(0, audio.position - REWIND_MS)
+        } else if (action === 'restart') {
+          audio.position = 0
+          audio.playing = true
+        } else if (action === 'voice') {
+          const next = AUDIO_VOICES.includes(voice) ? voice : 'mard'
+          if (next !== audio.voice) {
+            audio.voice = next
+            audio.position = 0
+          }
+        } else {
+          return ack?.(publicError('دستورِ صدا ناشناخته است.'))
+        }
+        audio.at = now
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('audio:request', (_payload, ack) => {
+      withRoom((room, player) => {
+        if (player.id === room.hostId) {
+          return ack?.(publicError('تو میزبان هستی؛ خودت می‌توانی نگه داری.'))
+        }
+        if (room.audio.requests[player.id]) return ack?.({ ok: true })
+        room.audio.requests[player.id] = { playerId: player.id, name: player.name, at: Date.now() }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('audio:respond', ({ playerId, accept } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) {
+          return ack?.(publicError('فقط میزبان می‌تواند به درخواستِ صدا جواب بدهد.'))
+        }
+        const request = room.audio.requests[String(playerId ?? '')]
+        if (!request) return ack?.(publicError('این درخواست دیگر باز نیست.'))
+        delete room.audio.requests[String(playerId ?? '')]
+        if (accept) {
+          const now = Date.now()
+          room.audio.position = audioClock(room.audio, now)
+          room.audio.playing = false
+          room.audio.at = now
+          addMessage(room, {
+            kind: 'system',
+            from: null,
+            fromName: '',
+            text: `میزبان به درخواستِ ${request.name} صدا را نگه داشت.`,
+          })
+        }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('disconnect', () => {
+      withRoom((room, player) => {
+        player.connected = false
+        player.socketId = null
+        addMessage(room, { kind: 'system', from: null, fromName: '', text: `${player.name} ارتباطش قطع شد.` })
+        if (room.phase === 'lobby') holdLobbySeat(io, room, player)
+        reconcileHost(room)
+        emitState(io, room)
+      })
+    })
+  })
+
+  // پاک‌سازیِ اتاق‌های قدیمی
+  setInterval(
+    () => {
+      const cutoff = Date.now() - 1000 * 60 * 60 * 6
+      for (const [code, room] of rooms) {
+        if (room.updatedAt < cutoff && room.players.every((p) => !p.connected)) {
+          rooms.delete(code)
+        }
+      }
+    },
+    1000 * 60 * 15,
+  ).unref?.()
+}

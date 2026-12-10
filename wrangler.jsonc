@@ -1,0 +1,35 @@
+// تنظیماتِ محلیِ Worker (فقط برای تستِ روی همین کامپیوتر؛ انتشار با Sites انجام می‌شود).
+// اجرا: npm run worker:dev  →  http://127.0.0.1:8787
+{
+  "name": "mystery-room",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mystery-room",
+      "database_id": "00000000-0000-0000-0000-00000000d1db"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REALTIME",
+        "class_name": "FreebuffRealtime",
+        "script_name": "freebuff-sites-realtime-local"
+      }
+    ]
+  },
+  "vars": {
+    "APP_ORIGIN": "http://127.0.0.1:8787"
+  },
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8787
+  }
+}

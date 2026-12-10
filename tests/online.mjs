@@ -1,0 +1,156 @@
+// ---------------------------------------------------------------------------
+//  تستِ آنلاین — همان مسیرِ واقعیِ HTTP که کلاینت استفاده می‌کند
+//  اجرا: node tests/online.mjs http://127.0.0.1:8787
+//        node tests/online.mjs https://<deployed-site>
+// ---------------------------------------------------------------------------
+
+import assert from 'node:assert/strict'
+
+const BASE = (process.argv[2] ?? process.env.URL ?? 'http://127.0.0.1:8787').replace(/\/$/, '')
+const log = (...args) => console.log('  ✓', ...args)
+
+async function rpc(event, payload, session) {
+  const response = await fetch(`${BASE}/api/rpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, payload, session }),
+  })
+  assert.equal(response.status, 200, `rpc ${event} → ${response.status}`)
+  return response.json()
+}
+
+async function fetchState(session) {
+  const response = await fetch(
+    `${BASE}/api/state?code=${encodeURIComponent(session.code)}&playerId=${encodeURIComponent(session.playerId)}`,
+  )
+  return { status: response.status, body: await response.json() }
+}
+
+function sessionOf(host, guest) {
+  return [
+    { code: host.state.code, playerId: host.state.you.id },
+    { code: guest.state.code, playerId: guest.state.you.id },
+  ]
+}
+
+console.log(`\n  MYSTERY ROOM — تستِ آنلاین روی ${BASE}\n`)
+
+const health = await fetch(`${BASE}/api/health`)
+assert.equal(health.status, 200, 'healthz')
+log('سرور پاسخ می‌دهد')
+
+const wrongCode = await rpc('room:join', { code: 'ZZZZ', name: 'کسی' })
+assert.equal(wrongCode.ok, false)
+assert.match(wrongCode.error, /پیدا نشد/, 'خطای کدِ اشتباه فارسی است')
+log('کدِ اشتباه → پیامِ فارسی')
+
+const host = await rpc('room:create', { name: 'میزبان', targetPlayers: 2 })
+assert.equal(host.ok, true)
+assert.equal(host.state.players.length, 1)
+assert.equal(host.state.targetPlayers, 2)
+log(`اتاقِ دو‌نفره ساخته شد: ${host.code}`)
+
+const hostSession = { code: host.code, playerId: host.playerId }
+
+const guest = await rpc('room:join', { code: host.code.toLowerCase(), name: 'سارا' })
+assert.equal(guest.ok, true, guest.error)
+const guestSession = { code: guest.code, playerId: guest.playerId }
+assert.equal(guest.state.players.length, 2)
+log('نفرِ دوم با کدِ کوچک‌نویس وارد شد و هر دو را می‌بیند')
+
+const seenByHost = await fetchState(hostSession)
+assert.equal(seenByHost.status, 200)
+assert.equal(seenByHost.body.state.players.length, 2)
+log('هر دو کلاینت وضعیتِ یکسان می‌بینند')
+
+// اتاقِ پر
+const third = await rpc('room:join', { code: host.code, name: 'نفرِ سوم' })
+assert.equal(third.ok, false)
+assert.match(third.error, /پر است/, 'اتاقِ پر پیامِ روشن می‌دهد')
+log('ورودِ سوم به اتاقِ دو‌نفره رد شد')
+
+// بلیتِ realtime
+const ticket = await fetch(`${BASE}/api/realtime/ticket`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(guestSession),
+})
+assert.equal(ticket.status, 200, 'ticket for a member')
+const ticketBody = await ticket.json()
+assert.match(ticketBody.websocketUrl ?? '', /^wss?:\/\//, 'بلیت آدرسِ WebSocket دارد')
+const intruder = await fetch(`${BASE}/api/realtime/ticket`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: host.code, playerId: 'not-a-player' }),
+})
+assert.equal(intruder.status, 403, 'بلیت برای غیرعضو رد می‌شود')
+log('بلیتِ realtime فقط برای عضوِ اتاق صادر می‌شود')
+
+// شروعِ بازی
+let started = await rpc('game:advance', undefined, hostSession)
+assert.equal(started.ok, true, started.error)
+assert.equal(started.state.phase, 'briefing')
+let guestView = await fetchState(guestSession)
+assert.equal(guestView.body.state.phase, 'briefing')
+log('شروعِ بازی: هر دو در «پرونده» هستند')
+
+// کارت‌ها
+started = await rpc('game:advance', undefined, hostSession)
+assert.equal(started.state.phase, 'secrets')
+const hostCard = started.state.you.card.map((f) => f.id)
+guestView = await fetchState(guestSession)
+const guestCard = guestView.body.state.you.card.map((f) => f.id)
+assert.equal(hostCard.length, 3)
+assert.equal(guestCard.length, 3)
+const union = new Set([...hostCard, ...guestCard])
+assert.equal(union.size, 6, 'هر شش تکه در بازی است و تکراری نیست')
+assert.ok(hostCard.includes('voicemail') !== guestCard.includes('voicemail'), 'کارتِ گمراه‌کننده دستِ یک نفر است')
+log(`کارت‌ها پخش شد: ${hostCard.join('، ')} | ${guestCard.join('، ')}`)
+
+const misleader = hostCard.includes('voicemail') ? hostSession.playerId : guestSession.playerId
+
+// آمادگی — دومی بازی را جلو می‌برد
+await rpc('secret:ready', undefined, hostSession)
+const bothReady = await rpc('secret:ready', undefined, guestSession)
+assert.equal(bothReady.state.phase, 'discussion', 'وقتی همه آماده شدند، بحث شروع می‌شود')
+log('آمادگیِ هر دو → بحث')
+
+// تصمیم
+started = await rpc('game:advance', undefined, hostSession)
+assert.equal(started.state.phase, 'choice')
+await rpc('game:choice', { a: 'study', b: 'colonel' }, hostSession)
+await rpc('game:choice', { a: 'study', b: 'colonel' }, guestSession)
+started = await rpc('game:advance', undefined, hostSession)
+assert.equal(started.state.phase, 'vote')
+assert.equal(started.state.choice.result.a, 'study')
+assert.equal(started.state.choice.result.b, 'colonel')
+log('تصمیمِ گروه ثبت شد: اتاق کار + سرهنگ')
+
+// رأی
+await rpc('game:vote', { culprit: 'parvaneh', misleader }, hostSession)
+const lastVote = await rpc('game:vote', { culprit: 'parvaneh', misleader }, guestSession)
+assert.equal(lastVote.ok, true)
+const revealState = await rpc('game:advance', undefined, hostSession)
+assert.equal(revealState.ok, true, revealState.error)
+assert.equal(revealState.state.phase, 'reveal')
+assert.equal(revealState.state.reveal.ending.id, 'witness_colonel')
+assert.ok(
+  revealState.state.reveal.ballots.every((b) => b.culpritOk && b.misleaderOk),
+  'هر دو رأی درست بود',
+)
+log('پرده بالا رفت و هر دو ۱۴۰ امتیاز گرفتند')
+
+// به‌روزرسانی صفحه: همان نشست دوباره وصل می‌شود
+const resumed = await rpc('room:resume', undefined, guestSession)
+assert.equal(resumed.ok, true, resumed.error)
+assert.equal(resumed.state.phase, 'reveal', 'پس از رفرش همان وضعیت برمی‌گردد')
+assert.equal(resumed.state.you.card.length, 3, 'کارتِ شخصی هم برمی‌گردد')
+log('رفرش/بازگشتِ اتصال: همان صندلی و همان کارت')
+
+const stale = await fetchState({ code: host.code, playerId: 'ghost' })
+assert.equal(stale.status, 404, 'نشستِ ناشناس ۴۰۴ می‌گیرد')
+const missing = await fetchState({ code: 'ZZZZ', playerId: 'ghost' })
+assert.equal(missing.status, 404)
+log('اتاق/نشستِ ناموجود ۴۰۴ می‌دهد')
+
+console.log('\n  همهٔ بررسی‌های آنلاین سبز است.\n')
