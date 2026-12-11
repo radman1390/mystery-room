@@ -61,8 +61,8 @@ deployed site, two players through to the ending):
 npm run test:online -- https://mystery-room-ibnz2g-preview.freebuff.site
 ```
 
-Screenshots of the deployed game (lobby and personal card at 1280px and 360px) live in
-`screenshots/`.
+Screenshots of the deployed game (lobby, personal card and the detective's notebook at
+1280px and 360px) live in `screenshots/`.
 
 Typecheck: `npm run typecheck`
 
@@ -93,6 +93,24 @@ Lobby → Briefing → Personal secrets → Discussion → Group choice → Fina
    "کارتِ شخصیِ تو" during discussion).
 4. **Discussion.** Public room chat for everyone, plus one-to-one private messages that
    only the two participants can see. The server filters every message per viewer.
+
+   The **detective's notebook** («دفترِ کارآگاه») opens from every phase as a side panel
+   (a fourth tab on mobile) without stopping the audio or the chat. Everything in it is
+   per player and kept in `localStorage` under
+   `mystery-room:detective:v1:<room>:<player>`, so it survives a refresh and two tabs stay
+   two different notebooks:
+
+   - **مدارک** — select text in your own cards and mark it yellow (important), red
+     (suspicious) or blue (a time). Highlights are anchored to the exact text, not to a
+     scroll position.
+   - **یادداشت** — free notes, plus one note attached to each highlight (click a highlight
+     to read or edit its note).
+   - **نقشه** — the paper floor plan of the mansion with pins per room and timed links
+     between two rooms (21:58, 22:05, 23:20).
+   - **تخته** — cards of people, documents and clocks, joined with red thread; private, with
+     one **نشان دادن به گروه** button that posts a read-only copy to the room chat.
+   - **خط زمان** — evidence chips on the three clocks of the night; a slot with more than
+     one contradictory claim is flagged as a contradiction.
 5. **Group choice.** Two majority votes: where to search (the study / the garden under the
    third pine) and whom to interrogate last (پروانه / the colonel). The first branch
    decides *which ending is reachable*; the second picks the ending inside that branch.
@@ -103,6 +121,10 @@ Lobby → Briefing → Personal secrets → Discussion → Group choice → Fina
 
 Scoring: **100** for the correct culprit, **40** for correctly identifying the player
 holding the misleading card.
+
+The shared board travels as a `board` message through the same chat path as text (server
+side: `board:share` → `cleanBoard` in `server/game.js`), so it is filtered per viewer like
+every other message and never exposes a private board.
 
 Flexible 2–6 players: in a two-player game each side holds three fragments (the
 misleading voicemail stays with a single holder), five essential fragments are merged into
@@ -147,20 +169,25 @@ src/
   lib/
     socket.ts              Socket.IO client, ack helper, per-tab session storage
     fa.ts                  Persian digits, clock, initials
+    detective.ts           notebook data, local storage, highlight splitting
   components/
     Home.tsx               create / join
     Lobby.tsx              room code, invite link, player list, host controls
     Room.tsx               game shell: header, phase rail, tabs, secret modal
-    Chat.tsx               public chat + private DM threads
+    Chat.tsx               public chat + private DM threads (and shared boards)
     phases.tsx             briefing, secrets, discussion, choice, vote, reveal, scores
     SecretCard.tsx         the sealed personal card
     Polaroid.tsx           the clue photo, drawn locally as SVG (no image hosting)
+    Detective.tsx          the detective's notebook panel (5 tabs)
+    BoardView.tsx          read-only board renderer for the shared board in chat
+  detective.css            panel, evidence map and board styles
 server/
   index.js                 single process: Socket.IO + Vite middleware / dist
   rooms.js                 authoritative rooms, phases, ballots, scoring, sanitisation
   case.js                  the case, fragments, player-count bundles, branches, endings
 tests/
   flow.mjs                 end-to-end socket test (3 and 6 players, all three endings)
+  online.mjs               HTTP API test against a Worker or the deployed site
 ```
 
 ---
