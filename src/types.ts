@@ -93,15 +93,32 @@ export interface PlayerInfo {
   connected: boolean
 }
 
+export interface BoardSnapshotCard {
+  id: string
+  kind: 'person' | 'clue' | 'time'
+  label: string
+  /** درصدِ افقی، از ۰ تا ۱۰۰ */
+  x: number
+  /** درصدِ عمودی، از ۰ تا ۱۰۰ */
+  y: number
+}
+
+export interface BoardSnapshot {
+  cards: BoardSnapshotCard[]
+  links: { from: string; to: string }[]
+}
+
 export interface ChatMessage {
   id: string
-  kind: 'public' | 'dm' | 'system'
+  kind: 'public' | 'dm' | 'system' | 'board'
   from: string | null
   fromName: string
   to?: string
   toName?: string
   text: string
   at: number
+  /** فقط برای پیامِ «نشان دادنِ تخته به گروه» */
+  board?: BoardSnapshot
 }
 
 export interface Ending {

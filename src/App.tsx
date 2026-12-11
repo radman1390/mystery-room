@@ -48,7 +48,7 @@ export default function App() {
     const onLiveLost = () => setLive(false)
     // پیامِ عمومی از سوکت می‌آید؛ همان‌جا به فهرست اضافه می‌شود.
     const onChat = (message: ChatMessage) => {
-      if (!message || message.kind !== 'public') return
+      if (!message || (message.kind !== 'public' && message.kind !== 'board')) return
       setState((prev) => {
         if (!prev || prev.messages.some((one) => one.id === message.id)) return prev
         return { ...prev, messages: [...prev.messages, message] }
