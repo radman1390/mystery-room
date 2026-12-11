@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage, GameState } from '../types'
 import { emitAck } from '../lib/socket'
 import { clockOf, initials } from '../lib/fa'
+import BoardView from './BoardView'
 
 interface Props {
   state: GameState
@@ -22,7 +23,9 @@ export default function Chat({ state, toast, mode, onMode }: Props) {
 
   const messages = useMemo(() => {
     if (mode === 'public') {
-      return state.messages.filter((m) => m.kind === 'public' || m.kind === 'system')
+      return state.messages.filter(
+        (m) => m.kind === 'public' || m.kind === 'system' || m.kind === 'board',
+      )
     }
     if (!peer) return []
     return state.messages.filter(
@@ -129,9 +132,13 @@ export default function Chat({ state, toast, mode, onMode }: Props) {
                   : 'اولین پیامِ خصوصی را بنویس.'}
               </p>
             )}
-            {messages.map((message) => (
-              <Bubble key={message.id} message={message} me={me} dmMode={mode === 'dm'} />
-            ))}
+            {messages.map((message) =>
+              message.kind === 'board' && message.board ? (
+                <BoardBubble key={message.id} message={message} />
+              ) : (
+                <Bubble key={message.id} message={message} me={me} dmMode={mode === 'dm'} />
+              ),
+            )}
           </div>
 
           <form
@@ -159,6 +166,18 @@ export default function Chat({ state, toast, mode, onMode }: Props) {
           </form>
         </>
       )}
+    </div>
+  )
+}
+
+function BoardBubble({ message }: { message: ChatMessage }) {
+  return (
+    <div className="board-msg">
+      <span className="board-msg-head">
+        <strong>{message.fromName}</strong> تختهٔ کارآگاهی‌اش را نشان داد
+      </span>
+      {message.board && <BoardView board={message.board} compact />}
+      <time>{clockOf(message.at)}</time>
     </div>
   )
 }

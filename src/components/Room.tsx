@@ -3,6 +3,7 @@ import type { GameState, Phase, RoomAudioState } from '../types'
 import Lobby from './Lobby'
 import Chat from './Chat'
 import SecretCard from './SecretCard'
+import Detective from './Detective'
 import {
   BriefingPanel,
   ChoicePanel,
@@ -138,6 +139,7 @@ function GameRoom({
   const hostName = state.players.find((player) => player.isHost)?.name ?? ''
   const [tab, setTab] = useState<'scene' | 'chat' | 'private'>('scene')
   const [cardOpen, setCardOpen] = useState(false)
+  const [detOpen, setDetOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
 
@@ -217,6 +219,15 @@ function GameRoom({
 
           <button type="button" className="chip-btn" onClick={onOpenGuide}>
             راهنما
+          </button>
+
+          <button
+            type="button"
+            className="chip-btn det-open"
+            onClick={() => setDetOpen(true)}
+            title="دفترِ کارآگاه: هایلایت، یادداشت، نقشه، تخته و خط زمان"
+          >
+            دفترِ کارآگاه
           </button>
 
           <div className="gh-players">
@@ -308,8 +319,16 @@ function GameRoom({
             <span aria-hidden="true">✉</span>
             خصوصی
           </button>
+          <button type="button" className="is-detective" onClick={() => setDetOpen(true)}>
+            <span aria-hidden="true">⌗</span>
+            دفتر
+          </button>
         </nav>
       </main>
+
+      {detOpen && (
+        <Detective state={state} toast={toast} onClose={() => setDetOpen(false)} />
+      )}
 
       {cardOpen && (
         <div className="modal" role="dialog" aria-modal="true" onClick={() => setCardOpen(false)}>
