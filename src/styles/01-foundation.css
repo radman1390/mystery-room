@@ -1,0 +1,1009 @@
+/* ==========================================================================
+   MYSTERY ROOM — design system
+   01 · tokens, base type, paper primitives, controls, overlays
+   The room is dark ink. The case is paper laid on it.
+   ========================================================================== */
+
+:root {
+  /* the room: espresso at the lamp, near black at the walls */
+  --ink: #070605;
+  --ink-2: #0d0a08;
+  --ink-3: #171210;
+  --ink-4: #221a15;
+  --espresso: #2b1a11;
+  --walnut: #1a100b;
+  --wood: #24150e;
+
+  /* brass: the game itself — buttons, active step, names */
+  --amber: #e0b172;
+  --amber-bright: #f6d8a6;
+  --amber-deep: #9a6b34;
+
+  /* oxblood: confidential, danger, the stamp, a wrong accusation */
+  --blood: #a32320;
+  --blood-bright: #c84338;
+  --stamp: #9d211d;
+
+  /* cold ink blue: forensic note, clock times, evidence numbers */
+  --steel: #7d94a6;
+  --steel-ink: #46607a;
+  --steel-deep: #2f4457;
+
+  /* the paper */
+  --manila: #d8c39a;
+  --manila-2: #c3a87b;
+  --paper: #f1e6d0;
+  --paper-2: #e6d6b8;
+  --paper-hi: #f7ecd7;
+  --paper-lo: #dfcdaa;
+  --paper-ink: #241c14;
+  --paper-soft: #55452f;
+
+  /* text on dark */
+  --text: #ece1d2;
+  --text-soft: #cdbfae;
+  --muted: #9c8e81;
+  --dim: #7a6d62;
+  --line: rgba(226, 178, 116, 0.14);
+  --line-strong: rgba(226, 178, 116, 0.3);
+
+  --ok: #86a06f;
+  --bad: #c05a4d;
+
+  --font-body: 'Vazirmatn', 'Segoe UI', Tahoma, system-ui, sans-serif;
+  --font-display: 'Lalezar', 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+  --font-type: 'Special Elite', 'Vazirmatn', 'Courier New', monospace;
+
+  --r-sharp: 1px;
+  --r-soft: 3px;
+  --r-photo: 2px;
+
+  --ease: cubic-bezier(0.22, 0.68, 0.28, 1);
+  --ease-paper: cubic-bezier(0.3, 0.9, 0.25, 1);
+
+  /* tight contact shadow + wide soft shadow, always both */
+  --shadow-paper:
+    inset 0 1px 0 rgba(255, 252, 240, 0.6),
+    0 0 0 1px rgba(96, 74, 44, 0.16),
+    0 1px 1px rgba(0, 0, 0, 0.45),
+    0 4px 8px -3px rgba(0, 0, 0, 0.4),
+    0 26px 40px -22px rgba(0, 0, 0, 0.92),
+    0 60px 90px -56px #000;
+  --shadow-lift:
+    inset 0 1px 0 rgba(255, 219, 168, 0.06),
+    0 1px 1px rgba(0, 0, 0, 0.6),
+    0 3px 6px -3px rgba(0, 0, 0, 0.5),
+    0 24px 38px -26px #000;
+  --shadow-photo:
+    0 1px 1px rgba(0, 0, 0, 0.5),
+    0 5px 9px -4px rgba(0, 0, 0, 0.45),
+    0 16px 26px -14px rgba(0, 0, 0, 0.9);
+
+  /* fiber + fleck. Repeatable, cheap, no image files. */
+  --film: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23f)' opacity='0.62'/%3E%3C/svg%3E");
+  /* softer fiber for paper: strong noise turns cream into grey */
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='pg'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23pg)' opacity='0.16'/%3E%3C/svg%3E");
+  --paper-speck: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='ps'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.3' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23ps)' opacity='0.09'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)' opacity='0.5'/%3E%3C/svg%3E");
+  --speck: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.35' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23s)' opacity='0.28'/%3E%3C/svg%3E");
+  /* rubber stamp wear: this mask eats the edges of the stamp */
+  --stamp-wear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.35 1.18'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23w)'/%3E%3C/svg%3E");
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--ink-4) var(--ink);
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.8;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+p {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+input,
+textarea {
+  font-family: inherit;
+}
+
+a {
+  color: var(--amber);
+}
+
+::selection {
+  background: rgba(163, 35, 32, 0.6);
+  color: #fff5e6;
+}
+
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------- typed voice */
+
+.kicker,
+.eyebrow,
+.field-label,
+.case-teaser-kicker,
+.invite-note-kicker,
+.detective-label,
+.rail-label,
+.photo-caption,
+.next-case-label {
+  font-family: var(--font-type);
+  font-size: 11.5px;
+  line-height: 1.6;
+  letter-spacing: 0.1em;
+  text-transform: none;
+}
+
+/* dark surface: the room and its furniture */
+.panel {
+  border: 1px solid rgba(226, 178, 116, 0.14);
+  border-radius: 3px;
+  background:
+    radial-gradient(120% 60% at 84% -12%, rgba(255, 186, 108, 0.07), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.022), transparent 46%),
+    var(--ink-2);
+  box-shadow: var(--shadow-lift);
+}
+
+/* ------------------------------------------------------------------ paper */
+
+/* Paper scope: text tokens flip to ink so the same components read on paper. */
+.paper-scope,
+.case-file,
+.phase-panel.is-file,
+.phase-panel.is-sheet,
+.phase-panel.is-ballot,
+.phase-panel.is-ledger,
+.secret-sheet,
+.closed-card,
+.guide-sheet,
+.week-strip {
+  --text: var(--paper-ink);
+  --text-soft: #3e3224;
+  --muted: #6d5c46;
+  --dim: #82715a;
+  --line: rgba(78, 58, 34, 0.22);
+  --line-strong: rgba(78, 58, 34, 0.38);
+  color: var(--paper-ink);
+}
+
+.case-file,
+.phase-panel.is-file,
+.phase-panel.is-sheet,
+.phase-panel.is-ballot,
+.phase-panel.is-ledger,
+.secret-sheet,
+.closed-card,
+.guide-sheet {
+  position: relative;
+  border: 0;
+  border-radius: 2px;
+  background-color: var(--paper);
+  background-image:
+    var(--paper-grain),
+    var(--paper-speck),
+    /* the lamp sits high on the right: that corner is brightest */
+    radial-gradient(120% 84% at 92% -14%, rgba(255, 246, 220, 0.72), rgba(255, 238, 202, 0.18) 46%, transparent 70%),
+    radial-gradient(64% 42% at 4% 106%, rgba(132, 100, 58, 0.26), transparent 72%),
+    /* two faint stains, low and off centre */
+    radial-gradient(18% 14% at 73% 34%, rgba(146, 112, 62, 0.1), transparent 74%),
+    radial-gradient(13% 10% at 19% 79%, rgba(126, 96, 54, 0.09), transparent 76%),
+    linear-gradient(163deg, #f8edd7 0%, #f3e2c4 34%, #e9d4ae 74%, #dfc9a2 100%);
+  background-blend-mode: multiply, multiply, normal, multiply, multiply, multiply, normal;
+  box-shadow: var(--shadow-paper);
+  color: var(--paper-ink);
+}
+
+/* one soft fold. It ages the paper only along the fold, never the whole sheet. */
+.phase-panel.is-sheet::after,
+.secret-sheet::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 20%;
+  width: 62%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 252, 242, 0.12) 36%,
+    rgba(126, 96, 56, 0.08) 50%,
+    rgba(255, 250, 238, 0.1) 64%,
+    transparent 100%
+  );
+  opacity: 0.3;
+  mix-blend-mode: soft-light;
+}
+
+/* manila folder: thicker board, a turned edge, and a second folder under it */
+.case-file,
+.phase-panel.is-file {
+  background-color: var(--manila);
+  background-image:
+    var(--paper-grain),
+    var(--paper-speck),
+    radial-gradient(124% 92% at 92% -12%, rgba(253, 240, 210, 0.92), rgba(246, 226, 188, 0.26) 50%, transparent 74%),
+    radial-gradient(78% 56% at 2% 108%, rgba(108, 80, 44, 0.28), transparent 72%),
+    linear-gradient(158deg, #efd9ac 0%, #ddc28f 46%, #c6a670 100%);
+  background-blend-mode: multiply, multiply, normal, multiply, normal;
+  padding: 40px 22px 24px 46px;
+  margin-top: 26px;
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px rgba(70, 50, 28, 0.42),
+    inset 0 1px 0 rgba(255, 246, 222, 0.5),
+    inset 0 -3px 6px -3px rgba(96, 70, 40, 0.35),
+    0 2px 2px rgba(0, 0, 0, 0.5),
+    4px 5px 0 -1px #bba070,
+    5px 6px 0 0 rgba(56, 38, 20, 0.6),
+    0 28px 42px -26px rgba(0, 0, 0, 0.95),
+    0 56px 80px -56px #000;
+}
+
+/* punched left edge */
+.case-file::before,
+.phase-panel.is-file::before {
+  content: '';
+  position: absolute;
+  top: 30px;
+  bottom: 26px;
+  left: 0;
+  width: 30px;
+  border-right: 1px dashed rgba(70, 50, 28, 0.32);
+  background-image: radial-gradient(circle at 11px 10px, #0b0908 0 5.5px, rgba(46, 34, 20, 0.45) 6px, transparent 6.8px);
+  background-size: 22px 33.33%;
+  background-repeat: repeat-y;
+  background-position: 0 0;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+/* the folder behind this one shows as a thin lip above the sheet */
+.case-file::after,
+.phase-panel.is-file::after {
+  content: '';
+  position: absolute;
+  top: -13px;
+  left: 24px;
+  width: clamp(78px, 20%, 128px);
+  height: 13px;
+  border-radius: 3px 3px 0 0;
+  background-color: var(--manila-2);
+  background-image: linear-gradient(100deg, rgba(214, 190, 150, 0.95), rgba(168, 140, 98, 0.95));
+  border: 1px solid rgba(52, 36, 18, 0.4);
+  border-bottom: 0;
+  box-shadow: 0 -3px 6px -4px rgba(0, 0, 0, 0.8);
+}
+
+.phase-panel.is-file,
+.case-file {
+  animation: folderOpen 0.5s var(--ease-paper) both;
+}
+
+/* loose sheet: a second sheet sits under it, so the stack reads at a glance */
+.phase-panel.is-sheet {
+  background-color: var(--paper);
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px rgba(96, 74, 44, 0.18),
+    inset 0 -3px 5px -2px rgba(120, 92, 56, 0.26),
+    3px 4px 0 -1px rgba(230, 213, 180, 0.85),
+    4px 5px 0 0 rgba(96, 74, 44, 0.38),
+    0 2px 2px rgba(0, 0, 0, 0.45),
+    0 20px 30px -20px rgba(0, 0, 0, 0.9),
+    0 46px 66px -46px #000;
+}
+
+.phase-panel.is-sheet::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  inset-inline-start: 34px;
+  width: 96px;
+  height: 21px;
+  transform: rotate(-2.2deg);
+  background: linear-gradient(180deg, rgba(240, 230, 206, 0.5), rgba(206, 190, 158, 0.42));
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+  border-right: 1px solid rgba(120, 98, 66, 0.22);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
+/* ballot: a narrow slip with a printed frame and a tear-off stub on top */
+.phase-panel.is-ballot {
+  background-color: #f4e9d3;
+  background-image:
+    var(--paper-grain),
+    radial-gradient(92% 62% at 86% -8%, rgba(255, 246, 226, 0.6), transparent 68%),
+    repeating-linear-gradient(0deg, transparent 0 27px, rgba(90, 70, 44, 0.1) 27px 28px),
+    linear-gradient(174deg, #f8eedb, #e8d8ba);
+  background-blend-mode: multiply, normal, multiply, normal;
+  padding: 34px 20px 22px;
+  box-shadow:
+    0 0 0 1px rgba(96, 74, 46, 0.28),
+    0 0 0 5px #f8f0e0,
+    0 0 0 6px rgba(96, 74, 46, 0.16),
+    0 2px 2px rgba(0, 0, 0, 0.4),
+    0 18px 28px -18px rgba(0, 0, 0, 0.85),
+    0 40px 60px -44px #000;
+}
+
+/* perforation: the stub a host would tear off */
+.phase-panel.is-ballot::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  inset-inline: 14px;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, rgba(96, 74, 46, 0.42) 0 6px, transparent 6px 12px);
+  pointer-events: none;
+}
+
+/* ledger: ruled paper, blue rule lines, one red margin */
+.phase-panel.is-ledger {
+  background-color: var(--paper);
+  background-image:
+    var(--grain),
+    radial-gradient(96% 74% at 88% -8%, rgba(255, 250, 236, 0.78), transparent 72%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(70, 92, 112, 0.2) 31px 32px),
+    linear-gradient(168deg, #f5ead6, #e4d4b6);
+  background-blend-mode: multiply, normal, multiply, normal;
+  padding: 36px 20px 22px 38px;
+  box-shadow:
+    0 0 0 1px rgba(96, 74, 44, 0.2),
+    3px 4px 0 -1px rgba(230, 213, 180, 0.8),
+    0 2px 2px rgba(0, 0, 0, 0.45),
+    0 22px 32px -22px rgba(0, 0, 0, 0.88),
+    0 48px 68px -48px #000;
+}
+
+.phase-panel.is-ledger::before {
+  content: '';
+  position: absolute;
+  inset-block: 20px;
+  inset-inline-start: 24px;
+  width: 1px;
+  background: rgba(163, 35, 32, 0.34);
+  pointer-events: none;
+}
+
+/* tape scraps and pins */
+.photo-tape {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 74px;
+  height: 22px;
+  margin-left: -37px;
+  transform: rotate(-3deg);
+  background: linear-gradient(180deg, rgba(236, 224, 196, 0.7), rgba(198, 182, 152, 0.6));
+  border-left: 1px solid rgba(255, 255, 255, 0.45);
+  border-right: 1px solid rgba(110, 88, 60, 0.28);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+  z-index: 3;
+}
+
+.note-pin {
+  position: absolute;
+  top: -9px;
+  inset-inline-start: 50%;
+  width: 15px;
+  height: 15px;
+  margin-inline-start: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #e7756a, #98221c 58%, #5d0f0d);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.25);
+  z-index: 4;
+}
+
+/* a short red thread tied to each pin */
+.note-pin::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 6px;
+  width: 2px;
+  height: 30px;
+  background: linear-gradient(180deg, #b02a24, rgba(176, 42, 36, 0.15));
+  transform: rotate(26deg);
+  transform-origin: top center;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.paperclip.case-note::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  inset-inline-end: 22px;
+  width: 10px;
+  height: 34px;
+  border: 1.5px solid rgba(168, 154, 132, 0.85);
+  border-radius: 6px 6px 8px 8px;
+  border-bottom-color: transparent;
+  transform: rotate(7deg);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.35) inset;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------- the stamp */
+
+.secret-stamp {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 14px;
+  z-index: 3;
+  padding: 5px 13px 7px;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 24px);
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--stamp);
+  border: 2px solid currentColor;
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px currentColor inset,
+    0 0 0 4px transparent;
+  transform: rotate(-8.5deg);
+  opacity: 0.92;
+  mix-blend-mode: multiply;
+  -webkit-mask-image: var(--stamp-wear);
+  mask-image: var(--stamp-wear);
+  -webkit-mask-size: 210px 210px;
+  mask-size: 210px 210px;
+  -webkit-mask-position: center;
+  mask-position: center;
+  animation: stampIn 0.5s 0.12s var(--ease-paper) both;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ------------------------------------------------------------- typography */
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-latin {
+  font-family: var(--font-type);
+  font-size: clamp(10px, 1.6vw, 13px);
+  letter-spacing: 0.42em;
+  color: var(--paper-soft);
+  opacity: 0.78;
+}
+
+.brand-fa {
+  font-family: var(--font-display);
+  font-size: clamp(40px, 12vw, 76px);
+  line-height: 0.98;
+  letter-spacing: 0.01em;
+  color: #1d1610;
+  text-shadow: 0 1px 0 rgba(255, 250, 240, 0.55);
+}
+
+.case-title {
+  font-family: var(--font-display);
+  font-size: clamp(23px, 5.6vw, 34px);
+  line-height: 1.28;
+  color: inherit;
+}
+
+.reveal-title,
+.guide-title {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 7vw, 46px);
+  line-height: 1.16;
+}
+
+.dot-sep {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* ---------------------------------------------------------------- controls */
+
+.btn {
+  --btn-bg: transparent;
+  --btn-fg: var(--text);
+  --btn-line: var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 20px;
+  border: 1px solid var(--btn-line);
+  border-radius: var(--r-soft);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: transform 0.16s var(--ease), background 0.2s var(--ease), border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* a brass plate: bright top bevel, dark under-edge, and it sinks when pressed */
+.btn-primary {
+  --btn-bg: linear-gradient(180deg, #f3d5a1 0%, #e2b172 26%, #cb9350 62%, #ad7838 88%, #986431 100%);
+  --btn-fg: #1c1409;
+  --btn-line: rgba(255, 240, 206, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.8),
+    inset 0 -2px 0 rgba(88, 56, 18, 0.45),
+    inset 0 0 0 1px rgba(120, 80, 32, 0.18),
+    0 1px 1px rgba(0, 0, 0, 0.7),
+    0 6px 12px -8px rgba(0, 0, 0, 0.9),
+    0 14px 22px -16px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 0 rgba(255, 244, 216, 0.45);
+  letter-spacing: 0.015em;
+}
+
+.btn-primary:hover:not(:disabled) {
+  --btn-bg: linear-gradient(180deg, #fae0ae 0%, #ecc084 26%, #d69d57 62%, #b57f3c 88%, #9e6a33 100%);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  --btn-bg: linear-gradient(180deg, #c6934f 0%, #b98240 40%, #a06f34 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(66, 40, 10, 0.6),
+    inset 0 -1px 0 rgba(255, 238, 200, 0.28),
+    0 1px 1px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 -1px 0 rgba(255, 240, 208, 0.2);
+}
+
+.btn-primary:disabled {
+  --btn-bg: linear-gradient(180deg, rgba(226, 178, 116, 0.2), rgba(226, 178, 116, 0.08));
+  --btn-fg: rgba(236, 225, 210, 0.42);
+  --btn-line: rgba(226, 178, 116, 0.14);
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.btn-ghost {
+  --btn-bg: rgba(255, 255, 255, 0.015);
+  --btn-fg: var(--text-soft);
+  --btn-line: var(--line);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  --btn-bg: rgba(226, 178, 116, 0.07);
+  --btn-line: var(--line-strong);
+  --btn-fg: var(--amber-bright);
+}
+
+.btn-wide {
+  width: 100%;
+}
+
+/* on paper, the primary button is stamped in ink */
+.case-file .btn-primary,
+.guide-sheet .btn-primary,
+.phase-panel.is-file .btn-primary,
+.phase-panel.is-sheet .btn-primary,
+.phase-panel.is-ballot .btn-primary,
+.phase-panel.is-ledger .btn-primary {
+  --btn-bg: linear-gradient(178deg, #34291e, #1b140e);
+  --btn-fg: #f6ecda;
+  --btn-line: #0d0907;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 8px 14px -12px rgba(0, 0, 0, 0.9);
+  text-shadow: none;
+}
+
+.case-file .btn-primary:disabled,
+.guide-sheet .btn-primary:disabled,
+.phase-panel.is-file .btn-primary:disabled,
+.phase-panel.is-sheet .btn-primary:disabled,
+.phase-panel.is-ballot .btn-primary:disabled,
+.phase-panel.is-ledger .btn-primary:disabled {
+  --btn-bg: rgba(36, 28, 20, 0.14);
+  --btn-fg: rgba(36, 28, 20, 0.42);
+  --btn-line: rgba(36, 28, 20, 0.2);
+}
+
+.case-file .btn-ghost,
+.guide-sheet .btn-ghost,
+.phase-panel.is-file .btn-ghost,
+.phase-panel.is-sheet .btn-ghost,
+.phase-panel.is-ballot .btn-ghost,
+.phase-panel.is-ledger .btn-ghost {
+  --btn-bg: transparent;
+  --btn-fg: #3d3021;
+  --btn-line: rgba(60, 44, 26, 0.35);
+}
+
+.chip-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sharp);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  transition: border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.chip-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--amber-bright);
+}
+
+.case-file .chip-btn {
+  border-color: rgba(60, 44, 26, 0.35);
+  color: #3d3021;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.field-label {
+  color: var(--muted);
+  letter-spacing: 0.05em;
+}
+
+.input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-soft);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--text);
+  font-size: 15px;
+  transition: border-color 0.2s var(--ease), background 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.input::placeholder {
+  color: var(--dim);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--amber);
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 3px rgba(226, 178, 116, 0.12);
+}
+
+.input-code {
+  font-family: var(--font-type);
+  font-size: 26px;
+  letter-spacing: 0.34em;
+  text-align: center;
+  padding-inline: 10px;
+  color: var(--amber-bright);
+}
+
+/* --------------------------------------------------------------- overlays */
+
+.app {
+  position: relative;
+  min-height: 100dvh;
+  isolation: isolate;
+}
+
+/* ------------------------------------------------------------------ the room */
+
+/* deep warm wall: espresso under the lamp, near black in the corners */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -5;
+  background:
+    /* the floor falls away into black */
+    linear-gradient(0deg, #060504 0%, rgba(6, 5, 4, 0) 34%),
+    radial-gradient(76% 54% at 62% 20%, #42291a 0%, #2c1b12 24%, #1b110c 52%, #0d0908 80%, #080706 100%),
+    radial-gradient(80% 55% at 10% 96%, rgba(94, 32, 25, 0.34), transparent 64%);
+}
+
+/* the desk: faint planks and their seams under the paper */
+.app-desk {
+  position: fixed;
+  inset: 0;
+  z-index: -4;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    repeating-linear-gradient(180deg, rgba(255, 206, 146, 0.035) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(181deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(179.2deg, rgba(255, 194, 128, 0.022) 0 1px, transparent 1px 13px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0 1px, transparent 1px 42vw);
+  background-size: auto, auto, auto, 42vw 100%;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 26%, #000 62%, transparent 96%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 26%, #000 62%, transparent 96%);
+}
+
+/* one lamp, high and a little off centre. Warm, dim, never blue. */
+.app-lamp {
+  position: fixed;
+  inset: 0;
+  z-index: -3;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 30% at 62% 26%, rgba(255, 190, 112, 0.2), rgba(255, 166, 86, 0.07) 46%, transparent 72%),
+    radial-gradient(66% 46% at 55% 42%, rgba(255, 176, 100, 0.1), transparent 74%),
+    radial-gradient(90% 60% at 76% 8%, rgba(255, 214, 160, 0.06), transparent 66%);
+}
+
+.app-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.055;
+  mix-blend-mode: overlay;
+  background-image: var(--film);
+  background-size: 180px 180px;
+}
+
+/* the corners fall away from the lamp */
+.app-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  pointer-events: none;
+  background: radial-gradient(128% 100% at 60% 38%, transparent 34%, rgba(6, 4, 4, 0.5) 78%, rgba(4, 3, 3, 0.86) 100%);
+  box-shadow:
+    inset 0 0 160px 46px rgba(0, 0, 0, 0.6),
+    inset 0 0 30px 0 rgba(0, 0, 0, 0.45);
+}
+
+.toast {
+  position: fixed;
+  z-index: 200;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(92vw, 460px);
+  padding: 11px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-soft);
+  background: rgba(16, 12, 10, 0.96);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 18px 30px -18px rgba(0, 0, 0, 0.95);
+  animation: toastIn 0.3s var(--ease) both;
+}
+
+.toast-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--blood-bright);
+  box-shadow: 0 0 0 3px rgba(196, 67, 56, 0.16);
+}
+
+.conn-strip {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  padding: 7px 14px;
+  font-size: 12px;
+  background: rgba(20, 14, 12, 0.97);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-soft);
+}
+
+.conn-strip.is-hard {
+  background: #35100e;
+  color: #ffd9cc;
+  border-bottom-color: rgba(200, 67, 56, 0.5);
+}
+
+.conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  animation: pulse 1.6s infinite;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 5, 4, 0.82);
+  backdrop-filter: blur(3px);
+  animation: fadeIn 0.2s var(--ease) both;
+}
+
+.modal-inner {
+  position: relative;
+  width: min(100%, 720px);
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border-radius: var(--r-soft);
+  background: transparent;
+  scrollbar-width: thin;
+}
+
+.modal-close {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 8;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(60, 44, 26, 0.4);
+  border-radius: 50%;
+  background: rgba(20, 15, 11, 0.85);
+  color: var(--paper);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.modal-close:hover {
+  background: var(--ink);
+}
+
+/* ------------------------------------------------------------- animations */
+
+/* a sheet slides up out of the folder and settles */
+@keyframes paperIn {
+  from {
+    opacity: 0;
+    transform: translateY(26px) rotate(-0.7deg) scale(0.994);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(-2px) rotate(0.12deg) scale(1.001);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* the folder is pulled open, not faded in */
+@keyframes folderOpen {
+  from {
+    opacity: 0;
+    transform: translateY(-22px) rotate(1.1deg);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(2px) rotate(-0.28deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes stampIn {
+  from {
+    opacity: 0;
+    transform: rotate(-8.5deg) scale(1.45);
+  }
+  70% {
+    opacity: 0.92;
+    transform: rotate(-8.5deg) scale(0.97);
+  }
+  to {
+    opacity: 0.86;
+    transform: rotate(-8.5deg) scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

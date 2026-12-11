@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { GameState } from '../types'
 import { emitAck } from '../lib/socket'
-import { fa } from '../lib/fa'
+import { fa, initials } from '../lib/fa'
+import { closeCase, loadDetective } from '../lib/detective'
 import SecretCard from './SecretCard'
 
 const HOST_WAIT = 'منتظرِ میزبان…'
@@ -39,7 +40,7 @@ function HostAction({
 /* ------------------------------------------------------------------ */
 export function BriefingPanel({ state }: { state: GameState }) {
   return (
-    <article className="panel phase-panel">
+    <article className="panel phase-panel is-file">
       <header className="phase-head">
         <span className="kicker">پردهٔ اول · پرونده</span>
         <h1 className="case-title">{state.case.title}</h1>
@@ -178,7 +179,7 @@ export function DiscussionPanel({
   onOpenCard: () => void
 }) {
   return (
-    <article className="panel phase-panel">
+    <article className="panel phase-panel is-sheet">
       <header className="phase-head">
         <span className="kicker">بحثِ آزاد</span>
         <h1 className="case-title">تا صبح، فقط حرف زدن</h1>
@@ -258,7 +259,7 @@ export function ChoicePanel({ state, toast }: { state: GameState; toast: (m: str
   }
 
   return (
-    <article className="panel phase-panel">
+    <article className="panel phase-panel is-ballot">
       <header className="phase-head">
         <span className="kicker">تصمیمِ گروهی</span>
         <h1 className="case-title">یک کار، قبل از رأیِ نهایی</h1>
@@ -350,7 +351,7 @@ export function VotePanel({ state, toast }: { state: GameState; toast: (m: strin
   }
 
   return (
-    <article className="panel phase-panel">
+    <article className="panel phase-panel is-file">
       <header className="phase-head">
         <span className="kicker">رأیِ نهایی</span>
         <h1 className="case-title">چه کسی؟</h1>
@@ -461,84 +462,112 @@ export function RevealPanel({ state }: { state: GameState }) {
   const { ending, solution, ballots } = reveal
   const suspectName = (id: string | null) =>
     state.case.suspects.find((s) => s.id === id)?.name ?? '—'
+  const culprit = state.case.suspects.find((s) => s.id === solution.culpritId)
 
   return (
-    <article className={`panel phase-panel reveal verdict-${ending.verdict}`}>
+    <article className={`panel phase-panel reveal board verdict-${ending.verdict}`}>
       <header className="reveal-head">
         <span className="kicker">{ending.verdictLabel}</span>
         <h1 className="reveal-title">{ending.title}</h1>
         <p className="phase-sub">{ending.outcome}</p>
       </header>
 
-      <div className="ending-narrative">
-        {ending.paragraphs.map((paragraph, index) => (
-          <p key={index}>{paragraph}</p>
-        ))}
-      </div>
+      <div className="evidence-board">
+        <div className="board-string board-string-a" aria-hidden="true" />
+        <div className="board-string board-string-b" aria-hidden="true" />
 
-      <section className="solution">
-        <span className="kicker">حقیقتِ پرونده</span>
-        <h2>{solution.headline}</h2>
-        {solution.paragraphs.map((paragraph, index) => (
-          <p key={index}>{paragraph}</p>
-        ))}
+        <section className="evidence-photo is-culprit">
+          <span className="photo-tape" aria-hidden="true" />
+          <div className="photo-frame">
+            <span className="photo-light" aria-hidden="true" />
+            <span className="photo-initial">{initials(culprit?.name ?? '؟')}</span>
+            <span className="photo-mark" aria-hidden="true" />
+          </div>
+          <p className="photo-caption">
+            {culprit ? `${culprit.name} · ${culprit.role}` : '—'}
+          </p>
+        </section>
 
-        <h3>ساعت‌به‌ساعت</h3>
-        <ol className="timeline">
-          {solution.timeline.map((entry) => (
-            <li key={entry.time}>
-              <span className="timeline-time">{entry.time}</span>
-              <p>{entry.text}</p>
-            </li>
+        <section className="board-note note-verdict">
+          <span className="note-pin" aria-hidden="true" />
+          <div className="ending-narrative">
+            {ending.paragraphs.map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
+        </section>
+
+        <section className="board-note note-solution solution">
+          <span className="note-pin" aria-hidden="true" />
+          <span className="kicker">حقیقتِ پرونده</span>
+          <h2>{solution.headline}</h2>
+          {solution.paragraphs.map((paragraph, index) => (
+            <p key={index}>{paragraph}</p>
           ))}
-        </ol>
+          <p className="solution-closing">{solution.closing}</p>
+        </section>
 
-        <h3>چرا هر تکه لازم بود</h3>
-        <ul className="why-list">
-          {solution.why.map((item) => (
-            <li key={item.need}>
-              <strong>{item.need}</strong>
-              <span>{item.gives}</span>
-            </li>
-          ))}
-        </ul>
+        <section className="board-note note-timeline">
+          <span className="note-pin" aria-hidden="true" />
+          <h3>ساعت‌به‌ساعت</h3>
+          <ol className="timeline">
+            {solution.timeline.map((entry) => (
+              <li key={entry.time}>
+                <span className="timeline-time">{entry.time}</span>
+                <p>{entry.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
 
-        <p className="solution-closing">{solution.closing}</p>
-      </section>
+        <section className="board-note note-why">
+          <span className="note-pin" aria-hidden="true" />
+          <h3>چرا هر تکه لازم بود</h3>
+          <ul className="why-list">
+            {solution.why.map((item) => (
+              <li key={item.need}>
+                <strong>{item.need}</strong>
+                <span>{item.gives}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      <section className="ballots">
-        <h3>رأیِ همه</h3>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>بازیکن</th>
-                <th>مظنون</th>
-                <th>گمراه‌کننده</th>
-                <th>امتیاز</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ballots.map((ballot) => (
-                <tr key={ballot.playerId}>
-                  <td>{ballot.name}</td>
-                  <td className={ballot.culpritOk ? 'ok' : 'bad'}>
-                    {suspectName(ballot.culprit)} {ballot.culpritOk ? '✓' : '✗'}
-                  </td>
-                  <td className={ballot.misleaderOk ? 'ok' : 'bad'}>
-                    {state.players.find((p) => p.id === ballot.misleader)?.name ?? '—'}{' '}
-                    {ballot.misleaderOk ? '✓' : '✗'}
-                  </td>
-                  <td className="score-cell">{fa(ballot.score)}</td>
+        <section className="board-note note-ballots ballots">
+          <span className="note-pin" aria-hidden="true" />
+          <h3>رأیِ همه</h3>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>بازیکن</th>
+                  <th>مظنون</th>
+                  <th>گمراه‌کننده</th>
+                  <th>امتیاز</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="hint">
-          کارتِ گمراه‌کننده دستِ <strong>{reveal.misleadingPlayerName}</strong> بود.
-        </p>
-      </section>
+              </thead>
+              <tbody>
+                {ballots.map((ballot) => (
+                  <tr key={ballot.playerId}>
+                    <td>{ballot.name}</td>
+                    <td className={ballot.culpritOk ? 'ok' : 'bad'}>
+                      {suspectName(ballot.culprit)} {ballot.culpritOk ? '✓' : '✗'}
+                    </td>
+                    <td className={ballot.misleaderOk ? 'ok' : 'bad'}>
+                      {state.players.find((p) => p.id === ballot.misleader)?.name ?? '—'}{' '}
+                      {ballot.misleaderOk ? '✓' : '✗'}
+                    </td>
+                    <td className="score-cell">{fa(ballot.score)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="hint">
+            کارتِ گمراه‌کننده دستِ <strong>{reveal.misleadingPlayerName}</strong> بود.
+          </p>
+        </section>
+      </div>
 
       <footer className="phase-foot">
         <HostAction state={state} label="جدولِ امتیازها" />
@@ -551,12 +580,20 @@ export function RevealPanel({ state }: { state: GameState }) {
 /*  پردهٔ هفتم — امتیازها                                             */
 /* ------------------------------------------------------------------ */
 export function ScoresPanel({ state }: { state: GameState }) {
+  const [detective] = useState(() => loadDetective())
+  const [streak, setStreak] = useState(detective.streak)
+
+  // پروندهٔ بسته‌شده یک بار شمرده می‌شود؛ رفرش شمار را بالا نمی‌برد.
+  useEffect(() => {
+    setStreak(closeCase(state.code))
+  }, [state.code])
+
   const reveal = state.reveal
   if (!reveal) return <p className="muted">در حال آماده‌سازی…</p>
   const top = reveal.scores[0]
 
   return (
-    <article className="panel phase-panel scores">
+    <article className="panel phase-panel scores is-ledger">
       <header className="phase-head">
         <span className="kicker">پایانِ شب</span>
         <h1 className="case-title">جدولِ کارآگاه‌ها</h1>
@@ -603,6 +640,13 @@ export function ScoresPanel({ state }: { state: GameState }) {
             </li>
           ))}
         </ul>
+      </div>
+
+      <div className="next-case">
+        <span className="next-case-label">پروندهٔ بعدی — به‌زودی</span>
+        <span className="next-case-meta">
+          کارآگاه {detective.name || state.you.name} · {fa(streak)} پرونده بسته‌شده
+        </span>
       </div>
 
       <footer className="phase-foot">

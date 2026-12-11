@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { fa } from '../lib/fa'
+import { loadDetective, saveDetectiveName } from '../lib/detective'
 
 interface Props {
   initialCode: string
@@ -21,7 +22,8 @@ export default function Home({
   onOpenGuide,
 }: Props) {
   const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : 'create')
-  const [name, setName] = useState('')
+  const [detective] = useState(() => loadDetective())
+  const [name, setName] = useState(detective.name)
   const [code, setCode] = useState(initialCode.toUpperCase())
   const [target, setTarget] = useState(5)
 
@@ -31,37 +33,43 @@ export default function Home({
     <main className="home">
       <div className="home-inner">
         <header className="hero">
-          <div className="eyebrow">
-            <span className="eyebrow-line" />
-            یک بازیِ مهمانی · بلادرنگ
-          </div>
-          <h1 className="brand">
-            <span className="brand-latin">MYSTERY ROOM</span>
-            <span className="brand-fa">اتاق معما</span>
-          </h1>
-          <p className="hero-lede">
-            با دوستانت وارد یک اتاق شوید. هر نفر یک تکه از حقیقت را در دست می‌گیرد —
-            یک رونوشت، یک عکس، یک پروندهٔ محرمانه. هیچ‌کدام از شما به‌تنهایی نمی‌تواند
-            پرونده را ببندد. فقط حرف زدن می‌تواند.
-          </p>
-
-          <div className="case-teaser">
-            <div className="case-teaser-art" aria-hidden="true">
-              <span className="moon" />
-              <span className="roof" />
-              <span className="window-glow" />
-              <span className="snowline" />
+          <div className="hero-folder">
+            <span className="folder-tab">پروندهٔ شمارهٔ ۰۱</span>
+            <div className="hero-copy">
+              <div className="eyebrow">
+                <span className="eyebrow-line" />
+                یک بازیِ مهمانی · بلادرنگ
+              </div>
+              <h1 className="brand">
+                <span className="brand-latin">MYSTERY ROOM</span>
+                <span className="brand-fa">اتاق معما</span>
+              </h1>
+              <p className="hero-lede">
+                با دوستانت وارد یک اتاق شوید. هر نفر یک تکه از حقیقت را در دست می‌گیرد —
+                یک رونوشت، یک عکس، یک پروندهٔ محرمانه. هیچ‌کدام از شما به‌تنهایی نمی‌تواند
+                پرونده را ببندد. فقط حرف زدن می‌تواند.
+              </p>
             </div>
-            <div className="case-teaser-body">
-              <span className="case-teaser-kicker">پروندهٔ این شب</span>
-              <h2>شبِ آخر در عمارت کاج</h2>
-              <p>پرونده‌ای در سه پرده — یک عمارت، یک مهمانی، و یک ساعت که دروغ می‌گوید.</p>
-              <div className="case-meta">
-                <span>۲ تا ۶ بازیکن</span>
-                <span className="dot-sep">·</span>
-                <span>۴۵ تا ۶۰ دقیقه</span>
-                <span className="dot-sep">·</span>
-                <span>بدونِ ثبت‌نام</span>
+
+            <div className="case-teaser">
+              <div className="case-teaser-art" aria-hidden="true">
+                <span className="moon" />
+                <span className="roof" />
+                <span className="window-glow" />
+                <span className="snowline" />
+                <span className="teaser-pin" />
+              </div>
+              <div className="case-teaser-body">
+                <span className="case-teaser-kicker">پروندهٔ این شب</span>
+                <h2>شبِ آخر در عمارت کاج</h2>
+                <p>پرونده‌ای در سه پرده — یک عمارت، یک مهمانی، و یک ساعت که دروغ می‌گوید.</p>
+                <div className="case-meta">
+                  <span>۲ تا ۶ بازیکن</span>
+                  <span className="dot-sep">·</span>
+                  <span>۴۵ تا ۶۰ دقیقه</span>
+                  <span className="dot-sep">·</span>
+                  <span>بدونِ ثبت‌نام</span>
+                </div>
               </div>
             </div>
           </div>
@@ -73,6 +81,16 @@ export default function Home({
               <span className="invite-note-kicker">دعوت شدی به اتاق</span>
               <strong dir="ltr">{initialCode.trim().toUpperCase()}</strong>
               <span>فقط اسمت را بنویس و وارد شو.</span>
+            </div>
+          )}
+
+          {detective.name && (
+            <div className="detective-strip">
+              <span className="detective-label">کارآگاه</span>
+              <strong>{detective.name}</strong>
+              <span className="detective-streak">
+                {detective.streak > 0 ? `${fa(detective.streak)} پرونده بسته‌شده` : 'پروندهٔ اول'}
+              </span>
             </div>
           )}
 
@@ -102,6 +120,7 @@ export default function Home({
             onSubmit={(event) => {
               event.preventDefault()
               if (!ready || busy) return
+              saveDetectiveName(name)
               if (tab === 'create') onCreate(name.trim(), target)
               else if (code.trim().length >= 3) onJoin(code.trim().toUpperCase(), name.trim())
             }}

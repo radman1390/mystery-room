@@ -44,7 +44,7 @@ export default function Lobby({
   return (
     <main className="lobby">
       <div className="lobby-grid">
-        <section className="panel case-file">
+        <section className="panel case-file is-file">
           <span className="kicker">پروندهٔ امشب</span>
           <h1 className="case-title">{state.case.title}</h1>
           <p className="case-logline">{state.case.logline}</p>
@@ -64,7 +64,7 @@ export default function Lobby({
             </div>
           </div>
 
-          <div className="case-note">
+          <div className="case-note paperclip">
             <p>
               هر بازیکن یک کارتِ شخصی می‌گیرد: رونوشت، عکس، پرونده، یا یک تکهٔ دیگر از
               حقیقت. کارت‌ها با هم کامل می‌شوند — و دستِ‌کم یکی از آن‌ها عمداً گمراه‌کننده

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearSession, emitAck, loadLastCode, loadSession, saveSession, socket } from './lib/socket'
 import { guideWasSeen, markGuideSeen } from './lib/guide'
 import { useRoomAudio } from './lib/roomAudio'
+import { playCue } from './lib/uiSound'
 import type { ChatMessage, GameState, Phase } from './types'
 import Home from './components/Home'
 import Room from './components/Room'
@@ -17,6 +18,7 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false)
   const sessionRef = useRef(loadSession())
   const phaseRef = useRef<Phase | null>(null)
+  const cueRef = useRef<Phase | null>(null)
   // یک عنصرِ صدا برای کلِ اتاق؛ با عوض شدنِ مرحله یا بستنِ راهنما قطع نمی‌شود.
   const roomAudio = useRoomAudio(state)
 
@@ -105,6 +107,17 @@ export default function App() {
 
   const openGuide = useCallback(() => setGuideOpen(true), [])
 
+  // صدای کاغذ، مهر و پوشه — فقط وقتی مرحله عوض می‌شود.
+  useEffect(() => {
+    const phase = state?.phase ?? null
+    if (phase && phase !== cueRef.current) {
+      if (phase === 'briefing' || phase === 'lobby') playCue('folder')
+      else if (phase === 'reveal') playCue('stamp')
+      else playCue('paper')
+    }
+    cueRef.current = phase
+  }, [state?.phase])
+
   useEffect(() => {
     if (!toast) return
     const id = window.setTimeout(() => setToast(null), 3800)
@@ -147,6 +160,8 @@ export default function App() {
   return (
     <div className="app">
       <div className="app-backdrop" aria-hidden="true" />
+      <div className="app-desk" aria-hidden="true" />
+      <div className="app-lamp" aria-hidden="true" />
       <div className="app-grain" aria-hidden="true" />
       <div className="app-vignette" aria-hidden="true" />
 
