@@ -10,6 +10,7 @@ import {
   addMessage,
   advance,
   assignCards,
+  cleanBoard,
   cleanName,
   audioDuration,
   audioClock,
@@ -219,6 +220,25 @@ export function attachGame(io) {
         const body = String(text ?? '').trim().slice(0, 500)
         if (!body) return
         addMessage(room, { kind: 'public', from: player.id, fromName: player.name, text: body })
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('board:share', ({ board } = {}, ack) => {
+      withRoom((room, player) => {
+        if (room.phase === 'lobby') {
+          return ack?.(publicError('تخته را وقتی بازی شروع شود می‌توانی نشان بدهی.'))
+        }
+        const clean = cleanBoard(board)
+        if (!clean) return ack?.(publicError('تخته خالی است؛ اول یک کارت رویش بگذار.'))
+        addMessage(room, {
+          kind: 'board',
+          from: player.id,
+          fromName: player.name,
+          text: `${player.name} تختهٔ کارآگاهی‌اش را نشان داد.`,
+          board: clean,
+        })
         emitState(io, room)
         ack?.({ ok: true })
       })
