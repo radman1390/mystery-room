@@ -730,6 +730,7 @@
 .det-canvas {
   margin-bottom: 12px;
   touch-action: none;
+  max-height: 300px;
 }
 
 .det-canvas.is-linking {
@@ -1133,7 +1134,21 @@
   }
 }
 
-/* تختهٔ ویرایشگر نباید تمامِ ارتفاعِ دفتر را بگیرد */
-.det-canvas {
-  max-height: 300px;
+/* ------------------------------------------------------------------ چیدمان */
+/*  دو اصلاحِ کوچکِ چیدمان، اینجا تا styles.css دست‌نخورده بماند.           */
+
+@media (max-width: 980px) {
+  /* تب‌بارِ موبایل حالا چهار تب دارد: صحنه، گفت‌وگو، خصوصی، دفتر. */
+  .tabbar {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  /* آخرین خطِ «قانونِ اتاق» نباید به لبهٔ پایینِ کاغذ بچسبد. */
+  .case-file {
+    padding-bottom: 26px;
+  }
+
+  .how {
+    padding-bottom: 4px;
+  }
 }
