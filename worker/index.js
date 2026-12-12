@@ -17,6 +17,8 @@ import {
   audioView,
   cleanBoard,
   cleanName,
+  cleanVoice,
+  createVoice,
   createRoom,
   findPlayer,
   publicError,
@@ -72,6 +74,16 @@ async function deliverMessage(env, code, message) {
   } catch {
     // اگر نشد، تازه‌سازیِ معمولی پیام را می‌آورد.
   }
+}
+
+// پیامِ سیگنالینگِ WebRTC را همان لحظه به اتاق می‌فرستیم و در D1 نمی‌نویسیم؛
+// این پیام‌ها زودگذرند و کلاینت خودشان گیرنده را از روی to جدا می‌کنند.
+async function publishSignal(env, code, signal) {
+  await realtimeCall(env, '/publish', {
+    room: realtimeRoom(code),
+    event: 'voice',
+    data: { signal },
+  })
 }
 
 async function broadcastChange(env, code) {
@@ -248,6 +260,7 @@ async function joinRoomRpc(env, payload) {
       ready: false,
       connected: true,
       bundle: [],
+      voice: createVoice(),
       joinedAt: now,
       lastSeen: now,
     }
@@ -409,6 +422,32 @@ async function handleRpc(env, body) {
   if (event === 'room:create') return createRoomRpc(env, payload)
   if (event === 'room:join') return joinRoomRpc(env, payload)
   if (!code || !playerId) return publicError('نشستِ بازی پیدا نشد. دوباره وارد اتاق شوید.')
+
+  if (event === 'voice:signal') {
+    const current = await readRoom(env, code)
+    if (!current) return publicError('اتاقی با این کد پیدا نشد.')
+    const player = findPlayer(current.room, playerId)
+    if (!player) return publicError('نشستِ تو در این اتاق پیدا نشد.')
+    const to = String(payload.to ?? '')
+    if (!findPlayer(current.room, to) || to === playerId) {
+      return publicError('مخاطبِ صدا پیدا نشد.')
+    }
+    if (!['offer', 'answer', 'ice', 'restart'].includes(payload.kind)) {
+      return publicError('سیگنالِ صدا ناشناخته است.')
+    }
+    try {
+      await publishSignal(env, code, {
+        from: playerId,
+        name: player.name,
+        to,
+        kind: payload.kind,
+        data: payload.data ?? null,
+      })
+    } catch {
+      return publicError('سیگنالِ صدا نرسید.')
+    }
+    return { ok: true }
+  }
 
   const fail = (result) =>
     result.ok
@@ -589,6 +628,16 @@ async function handleRpc(env, body) {
       }
       return fail(shared)
     }
+
+    case 'voice:set':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        player.voice = cleanVoice(
+          { mic: payload.mic, deaf: payload.deaf, silent: payload.silent },
+          player.voice,
+        )
+        return {}
+      }))
 
     case 'dm:send':
       return fail(await mutateRoom(env, code, playerId, (room, player) => {
