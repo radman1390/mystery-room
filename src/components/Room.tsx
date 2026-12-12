@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { GameState, Phase, RoomAudioState } from '../types'
+import type { VoiceApi } from '../lib/voice'
 import Lobby from './Lobby'
 import Chat from './Chat'
+import VoiceControls, { VoicePeers } from './VoiceControls'
 import SecretCard from './SecretCard'
 import Detective from './Detective'
 import {
@@ -40,6 +42,7 @@ interface Props {
   audio: RoomAudioState
   audioBlocked: boolean
   onResumeAudio: () => void
+  voice: VoiceApi
 }
 
 export default function Room({
@@ -53,6 +56,7 @@ export default function Room({
   audio,
   audioBlocked,
   onResumeAudio,
+  voice,
 }: Props) {
   if (state.phase === 'lobby') {
     return (
@@ -65,6 +69,7 @@ export default function Room({
           audio={audio}
           audioBlocked={audioBlocked}
           onResumeAudio={onResumeAudio}
+          voice={voice}
         />
         <LeaveBar onLeave={onLeave} />
       </div>
@@ -82,6 +87,7 @@ export default function Room({
       audio={audio}
       audioBlocked={audioBlocked}
       onResumeAudio={onResumeAudio}
+      voice={voice}
     />
   )
 }
@@ -135,6 +141,7 @@ function GameRoom({
   audio,
   audioBlocked,
   onResumeAudio,
+  voice,
 }: Props) {
   const hostName = state.players.find((player) => player.isHost)?.name ?? ''
   const [tab, setTab] = useState<'scene' | 'chat' | 'private'>('scene')
@@ -199,16 +206,7 @@ function GameRoom({
             <span className="gh-phase">{PHASE_LABEL[state.phase]}</span>
           </div>
 
-          <button
-            type="button"
-            className="gh-voice"
-            disabled
-            title="تماسِ صوتی در نسخهٔ بعدی اضافه می‌شود"
-          >
-            <span className="gh-voice-dot" aria-hidden="true" />
-            تماسِ صوتی
-            <em className="gh-voice-soon">· به‌زودی</em>
-          </button>
+          <span className="gh-voice-spacer" aria-hidden="true" />
         </div>
 
         <div className="gh-row gh-row-sub">
@@ -234,15 +232,35 @@ function GameRoom({
             {state.players.map((player) => (
               <span
                 key={player.id}
-                className={`p-avatar ${player.connected ? '' : 'is-off'}`}
+                className={`p-avatar ${player.connected ? '' : 'is-off'} ${
+                  player.id === state.you.id && voice.speaking ? 'is-speaking' : ''
+                }`}
                 title={`${player.name}${player.isHost ? ' · میزبان' : ''}`}
+                data-voice={player.id === state.you.id ? (voice.mic ? 'mic' : 'off') : player.voice.mic ? 'mic' : 'off'}
               >
                 {initials(player.name)}
                 {player.isHost && <i className="p-crown" aria-hidden="true" />}
+                {player.id === state.you.id ? (
+                  <i className={`p-voice ${voice.mic && !voice.silent ? 'is-on' : voice.silent ? 'is-silent' : 'is-off'}`} aria-hidden="true">
+                    {voice.silent ? '⏻' : voice.mic ? '🎙' : '⌀'}
+                  </i>
+                ) : (
+                  <i
+                    className={`p-voice ${player.voice.silent ? 'is-silent' : player.voice.mic ? 'is-on' : 'is-off'}`}
+                    aria-hidden="true"
+                  >
+                    {player.voice.silent ? '⏻' : player.voice.deaf ? '🎧' : player.voice.mic ? '🎙' : '⌀'}
+                  </i>
+                )}
               </span>
             ))}
             <span className="p-count">{fa(state.players.length)}</span>
           </div>
+        </div>
+
+        <div className="gh-voice-row">
+          <VoiceControls voice={voice} />
+          <VoicePeers voice={voice} />
         </div>
 
         <ol className="rail" aria-label="مراحلِ بازی">

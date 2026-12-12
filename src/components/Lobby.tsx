@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { GameState, RoomAudioState } from '../types'
+import type { VoiceApi } from '../lib/voice'
 import { fa, initials } from '../lib/fa'
 import { emitAck } from '../lib/socket'
 import RoomAudio from './RoomAudio'
+import VoiceControls, { VoiceBadge, VoicePeers } from './VoiceControls'
 
 interface Props {
   state: GameState
@@ -11,6 +13,7 @@ interface Props {
   audio: RoomAudioState
   audioBlocked: boolean
   onResumeAudio: () => void
+  voice: VoiceApi
 }
 
 export default function Lobby({
@@ -20,6 +23,7 @@ export default function Lobby({
   audio,
   audioBlocked,
   onResumeAudio,
+  voice,
 }: Props) {
   const [copied, setCopied] = useState(false)
   const isHost = state.you.isHost
@@ -125,6 +129,11 @@ export default function Lobby({
                     {player.name}
                     {player.id === state.you.id && <em> (تو)</em>}
                   </span>
+                  <VoiceBadge
+                    voice={player.id === state.you.id ? { mic: voice.mic, deaf: voice.deaf, silent: voice.silent } : player.voice}
+                    speaking={player.id === state.you.id ? voice.speaking : voice.peers.find((p) => p.id === player.id)?.speaking}
+                    compact
+                  />
                   {player.isHost && <span className="badge badge-host">میزبان</span>}
                 </li>
               ))}
@@ -182,6 +191,15 @@ export default function Lobby({
             ) : (
               <p className="hint waiting">منتظرِ میزبان… وقتی همه رسیدند، بازی شروع می‌شود.</p>
             )}
+
+            <div className="voice-lobby">
+              <VoiceControls voice={voice} variant="panel" />
+              <p className="voice-hint">
+                میکروفون پیش‌فرض خاموش است. با روشن کردنش، مرورگر اجازهٔ میکروفون می‌خواهد.
+                هدفون فقط شنیدنِ تو را قطع می‌کند؛ «قطعِ صدا» همه‌چیز را خاموش می‌کند.
+              </p>
+              <VoicePeers voice={voice} />
+            </div>
           </div>
 
           <RoomAudio

@@ -230,8 +230,16 @@ class GameSocket {
       onMessage: (message) => {
         // پیامِ عمومی با خودِ سوکت می‌آید؛ خواندنِ دوبارهٔ وضعیت لازم نیست.
         const data = (message as { data?: { message?: unknown } }).data
-        if (message.type === 'broadcast' && (message as { event?: string }).event === 'chat' && data?.message) {
+        const event = (message as { event?: string }).event
+        if (message.type === 'broadcast' && event === 'chat' && data?.message) {
           this.dispatch('chat', data.message)
+          return
+        }
+        // سیگنالینگِ صدای زنده هم روی همین سوکت می‌آید؛ برای همین وضعیت را
+        // دوباره نمی‌خوانیم.
+        const signal = (message as { data?: { signal?: unknown } }).data?.signal
+        if (message.type === 'broadcast' && event === 'voice' && signal) {
+          this.dispatch('voice', signal)
           return
         }
         if (message.type === 'ready' || message.type === 'changed' || message.type === 'broadcast') {
