@@ -144,6 +144,36 @@ const guestBoard = await fetchState(guestSession)
 assert.equal(guestBoard.body.state.messages.filter((m) => m.kind === 'board').length, 1)
 log('تختهٔ کارآگاهی با پیامِ گروه به هر دو نفر رسید')
 
+// صدای زنده: میکروفون پیش‌فرض خاموش، وضعیت و سیگنالینگ
+const defaultVoice = (await fetchState(hostSession)).body.state.players.find(
+  (p) => p.id === hostSession.playerId,
+).voice
+assert.equal(defaultVoice.mic, false, 'میکروفون پیش‌فرض خاموش است')
+const micOn = await rpc('voice:set', { mic: true }, hostSession)
+assert.equal(micOn.ok, true, micOn.error)
+assert.equal(micOn.state.players.find((p) => p.id === hostSession.playerId).voice.mic, true)
+const guestSeesMic = (await fetchState(guestSession)).body.state.players.find(
+  (p) => p.id === hostSession.playerId,
+).voice
+assert.equal(guestSeesMic.mic, true, 'نفرِ دوم میکروفونِ بازِ میزبان را می‌بیند')
+const silentOn = await rpc('voice:set', { silent: true }, hostSession)
+assert.equal(silentOn.state.players.find((p) => p.id === hostSession.playerId).voice.silent, true)
+assert.equal(
+  silentOn.state.players.find((p) => p.id === hostSession.playerId).voice.mic,
+  false,
+  'قطعِ صدا میکروفون را هم می‌بندد',
+)
+await rpc('voice:set', { silent: false, mic: false }, hostSession)
+const signal = await rpc(
+  'voice:signal',
+  { to: guestSession.playerId, kind: 'offer', data: { type: 'offer', sdp: 'v=0' } },
+  hostSession,
+)
+assert.equal(signal.ok, true, signal.error)
+const badSignal = await rpc('voice:signal', { to: 'nobody', kind: 'offer', data: {} }, hostSession)
+assert.equal(badSignal.ok, false, 'مخاطبِ ناشناس رد می‌شود')
+log('صدای زنده: میکروفون/هدفون/قطع و سیگنالینگ ثبت شد')
+
 // تصمیم
 started = await rpc('game:advance', undefined, hostSession)
 assert.equal(started.state.phase, 'choice')

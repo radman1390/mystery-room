@@ -157,11 +157,47 @@ async function main() {
   })
   assert.equal(boardAck.ok, true, boardAck.error)
   await p2.until((s) => s.messages.some((m) => m.kind === 'board'), 'board shared')
+  await p3.until((s) => s.messages.some((m) => m.kind === 'board'), 'board shared with p3')
   const boardMessage = p3.state.messages.filter((m) => m.kind === 'board').at(-1)
   assert.equal(boardMessage.board.cards.length, 2, 'invalid card and link dropped')
   assert.equal(boardMessage.board.links.length, 1)
   assert.equal(boardMessage.from, host.state.you.id)
   log('تختهٔ کارآگاهی به گروه نشان داده شد (کارت/رشتهٔ نامعتبر حذف شد)')
+
+  // صدای زنده: پیش‌فرض خاموش، روشن شدنش برای همه دیده می‌شود
+  assert.equal(p2.state.players.find((p) => p.id === p2.state.you.id).voice.mic, false, 'mic off by default')
+  const micAck = await p2.call('voice:set', { mic: true })
+  assert.equal(micAck.ok, true)
+  await host.until(
+    (s) => s.players.find((p) => p.id === p2.state.you.id)?.voice.mic === true,
+    'voice state reaches the room',
+  )
+  const loud = await p2.call('voice:set', { silent: true })
+  assert.equal(loud.ok, true)
+  await host.until(
+    (s) => {
+      const one = s.players.find((p) => p.id === p2.state.you.id)
+      return one?.voice.silent === true && one?.voice.mic === false
+    },
+    'silent turns the mic off',
+  )
+  await p2.call('voice:set', { silent: false })
+  log('وضعیتِ صدای هر بازیکن برای همه منتشر می‌شود')
+
+  // سیگنالینگِ WebRTC: فقط مخاطب می‌شنود
+  const signalPromise = new Promise((resolve) => p3.socket.once('voice', resolve))
+  const signalAck = await host.call('voice:signal', {
+    to: p3.state.you.id,
+    kind: 'offer',
+    data: { type: 'offer', sdp: 'v=0' },
+  })
+  assert.equal(signalAck.ok, true, signalAck.error)
+  const signal = await signalPromise
+  assert.equal(signal.from, host.state.you.id)
+  assert.equal(signal.kind, 'offer')
+  const badTarget = await host.call('voice:signal', { to: 'nobody', kind: 'offer', data: {} })
+  assert.equal(badTarget.ok, false, 'unknown voice target rejected')
+  log('سیگنالینگِ صدا فقط برای عضوِ همان اتاق می‌رود')
 
   // پیام خصوصی: فقط دو طرف
   const dmText = 'رازِ من: عکس ساعت ۲۲:۰۴ را نشان می‌دهد.'
