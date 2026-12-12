@@ -79,6 +79,40 @@ export function cleanName(raw) {
     .slice(0, 18)
 }
 
+// تختهٔ کارآگاهی که به گروه نشان داده می‌شود: فقط خواندنی و کوچک.
+// هر کارت برچسب و جای خودش روی یک کادرِ درصدی را دارد؛ رشته‌ها به کارت‌ها اشاره می‌کنند.
+export function cleanBoard(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const kinds = ['person', 'clue', 'time']
+  const cards = []
+  const seen = new Set()
+  for (const card of Array.isArray(raw.cards) ? raw.cards.slice(0, 24) : []) {
+    if (!card || typeof card !== 'object') continue
+    const id = String(card.id ?? '').slice(0, 40)
+    const label = String(card.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    if (!id || !label || seen.has(id) || !kinds.includes(card.kind)) continue
+    const rawX = Number(card.x)
+    const rawY = Number(card.y)
+    const x = Number.isFinite(rawX) ? Math.min(96, Math.max(4, Math.round(rawX))) : 50
+    const y = Number.isFinite(rawY) ? Math.min(94, Math.max(6, Math.round(rawY))) : 50
+    seen.add(id)
+    cards.push({ id, kind: card.kind, label, x, y })
+  }
+  if (cards.length === 0) return null
+  const links = []
+  for (const link of Array.isArray(raw.links) ? raw.links.slice(0, 40) : []) {
+    if (!link || typeof link !== 'object') continue
+    const from = String(link.from ?? '')
+    const to = String(link.to ?? '')
+    if (!seen.has(from) || !seen.has(to) || from === to) continue
+    if (links.some((one) => (one.from === from && one.to === to) || (one.from === to && one.to === from))) {
+      continue
+    }
+    links.push({ from, to })
+  }
+  return { cards, links }
+}
+
 export function shuffle(list) {
   const a = [...list]
   for (let i = a.length - 1; i > 0; i -= 1) {
