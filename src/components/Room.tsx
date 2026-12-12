@@ -228,6 +228,12 @@ function GameRoom({
             دفترِ کارآگاه
           </button>
 
+        </div>
+
+        <div className="gh-voice-row">
+          <VoiceControls voice={voice} />
+          <VoicePeers voice={voice} />
+
           <div className="gh-players">
             {state.players.map((player) => (
               <span
@@ -256,11 +262,6 @@ function GameRoom({
             ))}
             <span className="p-count">{fa(state.players.length)}</span>
           </div>
-        </div>
-
-        <div className="gh-voice-row">
-          <VoiceControls voice={voice} />
-          <VoicePeers voice={voice} />
         </div>
 
         <ol className="rail" aria-label="مراحلِ بازی">

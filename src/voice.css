@@ -314,3 +314,9 @@
     display: none;
   }
 }
+
+/* آواتارها در همان ردیفِ صدا می‌نشینند تا هدر شلوغ نشود */
+.gh-voice-row .gh-players {
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+}
