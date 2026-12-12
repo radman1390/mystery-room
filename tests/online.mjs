@@ -115,6 +115,35 @@ const bothReady = await rpc('secret:ready', undefined, guestSession)
 assert.equal(bothReady.state.phase, 'discussion', 'وقتی همه آماده شدند، بحث شروع می‌شود')
 log('آمادگیِ هر دو → بحث')
 
+// تختهٔ کارآگاهی به گروه
+const emptyBoard = await rpc('board:share', { board: { cards: [], links: [] } }, guestSession)
+assert.equal(emptyBoard.ok, false, 'تختهٔ خالی رد می‌شود')
+const boardShare = await rpc(
+  'board:share',
+  {
+    board: {
+      cards: [
+        { id: 'a', kind: 'person', label: 'پروانه', x: 30, y: 30 },
+        { id: 'b', kind: 'clue', label: 'رونوشتِ نوارِ ۳', x: 62, y: 52 },
+        { id: 'c', kind: 'time', label: '۲۲:۰۵', x: 45, y: 78 },
+      ],
+      links: [
+        { from: 'a', to: 'b' },
+        { from: 'a', to: 'zzz' },
+      ],
+    },
+  },
+  hostSession,
+)
+assert.equal(boardShare.ok, true, boardShare.error)
+const boardMessage = boardShare.state.messages.at(-1)
+assert.equal(boardMessage.kind, 'board')
+assert.equal(boardMessage.board.cards.length, 3)
+assert.equal(boardMessage.board.links.length, 1, 'رشتهٔ نامعتبر حذف می‌شود')
+const guestBoard = await fetchState(guestSession)
+assert.equal(guestBoard.body.state.messages.filter((m) => m.kind === 'board').length, 1)
+log('تختهٔ کارآگاهی با پیامِ گروه به هر دو نفر رسید')
+
 // تصمیم
 started = await rpc('game:advance', undefined, hostSession)
 assert.equal(started.state.phase, 'choice')

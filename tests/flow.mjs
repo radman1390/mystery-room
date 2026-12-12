@@ -139,6 +139,30 @@ async function main() {
   )
   log('چتِ عمومی رسید')
 
+  // تختهٔ کارآگاهی: نسخهٔ خواندنی به گروه می‌رود و ورودیِ بد پاک می‌شود
+  const emptyBoard = await p3.call('board:share', { board: { cards: [], links: [] } })
+  assert.equal(emptyBoard.ok, false, 'empty board rejected')
+  const boardAck = await host.call('board:share', {
+    board: {
+      cards: [
+        { id: 'c1', kind: 'person', label: 'پروانه', x: 22, y: 20 },
+        { id: 'c2', kind: 'time', label: '۲۲:۰۵', x: 50, y: 40 },
+        { id: 'bad', kind: 'virus', label: 'نامعتبر', x: 1, y: 1 },
+      ],
+      links: [
+        { from: 'c1', to: 'c2' },
+        { from: 'c1', to: 'nope' },
+      ],
+    },
+  })
+  assert.equal(boardAck.ok, true, boardAck.error)
+  await p2.until((s) => s.messages.some((m) => m.kind === 'board'), 'board shared')
+  const boardMessage = p3.state.messages.filter((m) => m.kind === 'board').at(-1)
+  assert.equal(boardMessage.board.cards.length, 2, 'invalid card and link dropped')
+  assert.equal(boardMessage.board.links.length, 1)
+  assert.equal(boardMessage.from, host.state.you.id)
+  log('تختهٔ کارآگاهی به گروه نشان داده شد (کارت/رشتهٔ نامعتبر حذف شد)')
+
   // پیام خصوصی: فقط دو طرف
   const dmText = 'رازِ من: عکس ساعت ۲۲:۰۴ را نشان می‌دهد.'
   const dmAck = await host.call('dm:send', { to: j2.playerId, text: dmText })
