@@ -172,7 +172,6 @@ export default function App() {
           onCreate={handleCreate}
           onJoin={handleJoin}
           busy={busy}
-          inbox={[]}
           online={online}
           initialCode={new URLSearchParams(window.location.search).get('room') ?? loadLastCode()}
           onOpenGuide={openGuide}
