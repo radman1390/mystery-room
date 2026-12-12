@@ -1,0 +1,316 @@
+/* ======================================================== صدای زندهٔ بازیکن‌ها */
+
+.voice-dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.voice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(224, 176, 112, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: 0.18s ease;
+}
+
+.voice-btn span {
+  font-size: 0.86rem;
+  line-height: 1;
+}
+
+.voice-btn em {
+  font-style: normal;
+}
+
+.voice-btn:hover {
+  border-color: rgba(224, 176, 112, 0.5);
+  color: var(--text);
+}
+
+.voice-btn.is-on {
+  border-color: rgba(143, 180, 137, 0.6);
+  background: rgba(143, 180, 137, 0.14);
+  color: #d8e6cf;
+}
+
+.voice-btn.is-danger.is-on {
+  border-color: rgba(200, 48, 47, 0.6);
+  background: rgba(155, 27, 34, 0.18);
+  color: #f3c0bb;
+}
+
+.voice-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.voice-self {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.66rem;
+  color: var(--dim);
+}
+
+.voice-self-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.voice-self.is-speaking {
+  color: #cfe6c4;
+}
+
+.voice-self.is-speaking .voice-self-dot {
+  background: #8fb489;
+  box-shadow: 0 0 0 4px rgba(143, 180, 137, 0.16);
+}
+
+.voice-dock.is-panel {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.voice-dock.is-panel .voice-btn {
+  justify-content: flex-start;
+  min-height: 42px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+}
+
+/* --------------------------------------------------------------- نشانگر */
+
+.vb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--dim);
+  font-size: 0.58rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.vb-mark {
+  font-size: 0.66rem;
+}
+
+.vb.is-mic {
+  border-color: rgba(143, 180, 137, 0.4);
+  color: #cfe0c5;
+}
+
+.vb.is-deaf {
+  border-color: rgba(224, 176, 112, 0.4);
+  color: #eddfc2;
+}
+
+.vb.is-silent {
+  border-color: rgba(200, 48, 47, 0.4);
+  color: #e6b1ac;
+}
+
+.vb.is-speaking {
+  border-color: rgba(143, 180, 137, 0.85);
+  background: rgba(143, 180, 137, 0.18);
+  color: #eef6e9;
+}
+
+.vb.is-compact {
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+}
+
+.vb-wave {
+  width: 4px;
+  height: 10px;
+  border-radius: 2px;
+  background: #9fce97;
+  animation: vb-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes vb-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.5);
+  }
+  50% {
+    transform: scaleY(1.2);
+  }
+}
+
+/* نشانگرِ روی آواتارِ هدر */
+.p-avatar {
+  position: relative;
+}
+
+.p-avatar.is-speaking {
+  box-shadow:
+    0 0 0 2px rgba(143, 180, 137, 0.8),
+    0 0 14px rgba(143, 180, 137, 0.45);
+}
+
+.p-avatar .p-voice {
+  position: absolute;
+  inset-inline-end: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid rgba(12, 10, 9, 0.9);
+  border-radius: 50%;
+  background: #1b1613;
+  font-size: 0.5rem;
+  line-height: 1;
+}
+
+.p-avatar .p-voice.is-on {
+  background: rgba(143, 180, 137, 0.3);
+}
+
+.p-avatar .p-voice.is-off {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.p-avatar .p-voice.is-silent {
+  background: rgba(155, 27, 34, 0.45);
+}
+
+/* ردیفِ وضعیتِ بقیه */
+.voice-peers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.66rem;
+  color: var(--dim);
+}
+
+.voice-peers li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+}
+
+.voice-peers li.is-speaking {
+  border-color: rgba(143, 180, 137, 0.6);
+  color: #dcebd4;
+}
+
+.voice-peer-state.is-live {
+  color: #a9c9a1;
+}
+
+.voice-peer-state.is-failed {
+  color: #e2a9a4;
+}
+
+.voice-peer-retry {
+  border: 0;
+  background: none;
+  color: var(--amber);
+  font-family: inherit;
+  font-size: 0.64rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+
+/* ردیفِ صدای هدر — زیرِ نوارِ کد و چیپ‌ها، بالای مراحل */
+.gh-voice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.gh-voice-row .voice-peers {
+  margin-top: 0;
+}
+
+.voice-lobby {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.voice-lobby .voice-hint {
+  margin: 6px 0 0;
+  font-size: 0.68rem;
+  line-height: 1.8;
+  color: var(--dim);
+}
+
+@media (max-width: 980px) {
+  .gh-voice-row {
+    gap: 6px;
+    padding-bottom: 6px;
+  }
+
+  .gh-voice-row .voice-btn {
+    flex: 1;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .gh-voice-row .voice-peers {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 0.62rem;
+  }
+}
+
+.gh-voice-spacer {
+  width: 48px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  /* روی گوشی سه دکمه فقط با نشانه، تا در یک خط جا شوند */
+  .gh-voice-row .voice-btn {
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 0.7rem;
+  }
+
+  .gh-voice-row .voice-btn em {
+    display: none;
+  }
+
+  .gh-voice-row .voice-self {
+    order: 4;
+    flex-basis: 100%;
+  }
+
+  .gh-voice-row .voice-peers {
+    order: 5;
+  }
+
+  /* سرِ آواتارها در هدرِ گوشی جا نیست؛ فهرستِ «حاضرین» همان را نشان می‌دهد */
+  .gh-players {
+    display: none;
+  }
+}
