@@ -17,6 +17,24 @@ export const AUDIO_MS = { mard: 55_500, zan: 54_100 }
 export const AUDIO_VOICES = ['mard', 'zan']
 export const REWIND_MS = 5_000
 
+// صدای زندهٔ بازیکن‌ها: میکروفون پیش‌فرض خاموش است. این وضعیت روی سرور می‌ماند
+// تا همه نشانگرِ درست را ببینند؛ خودِ صدا از مسیرِ WebRTC بین بازیکن‌ها می‌رود.
+export function createVoice() {
+  return { mic: false, deaf: false, silent: false }
+}
+
+export function cleanVoice(raw, current = createVoice()) {
+  const base = { ...createVoice(), ...(current ?? {}) }
+  if (!raw || typeof raw !== 'object') return base
+  const next = { ...base }
+  if (typeof raw.mic === 'boolean') next.mic = raw.mic
+  if (typeof raw.deaf === 'boolean') next.deaf = raw.deaf
+  if (typeof raw.silent === 'boolean') next.silent = raw.silent
+  // «قطعِ کلِ صدا» یعنی نه می‌شنود، نه حرف می‌زند.
+  if (next.silent) next.mic = false
+  return next
+}
+
 export function createAudio(now = Date.now()) {
   return { voice: 'mard', playing: false, position: 0, at: now, requests: {} }
 }
@@ -131,6 +149,7 @@ export function createRoom({ code, name, targetPlayers, now = Date.now() }) {
     ready: false,
     connected: true,
     bundle: [],
+    voice: createVoice(),
     joinedAt: now,
     lastSeen: now,
   }
@@ -257,6 +276,7 @@ export function stateFor(room, viewer, now = Date.now()) {
       isHost: p.id === room.hostId,
       ready: p.ready,
       connected: p.connected,
+      voice: { ...createVoice(), ...(p.voice ?? {}) },
     })),
     messages: room.messages.filter(
       (m) => m.kind !== 'dm' || m.from === viewer.id || m.to === viewer.id,
