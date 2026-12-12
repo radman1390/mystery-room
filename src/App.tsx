@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearSession, emitAck, loadLastCode, loadSession, saveSession, socket } from './lib/socket'
 import { guideWasSeen, markGuideSeen } from './lib/guide'
 import { useRoomAudio } from './lib/roomAudio'
+import { useVoice } from './lib/voice'
 import type { ChatMessage, GameState, Phase } from './types'
 import Home from './components/Home'
 import Room from './components/Room'
@@ -19,6 +20,8 @@ export default function App() {
   const phaseRef = useRef<Phase | null>(null)
   // یک عنصرِ صدا برای کلِ اتاق؛ با عوض شدنِ مرحله یا بستنِ راهنما قطع نمی‌شود.
   const roomAudio = useRoomAudio(state)
+  // صدای زندهٔ بازیکن‌ها؛ در هر مرحله روشن است و به راوی کاری ندارد.
+  const voice = useVoice(state, (message) => setToast(message))
 
   useEffect(() => {
     const onState = (next: GameState) => {
@@ -162,12 +165,14 @@ export default function App() {
           audio={roomAudio.audio ?? state.audio}
           audioBlocked={roomAudio.blocked}
           onResumeAudio={roomAudio.resume}
+          voice={voice}
         />
       ) : (
         <Home
           onCreate={handleCreate}
           onJoin={handleJoin}
           busy={busy}
+          inbox={[]}
           online={online}
           initialCode={new URLSearchParams(window.location.search).get('room') ?? loadLastCode()}
           onOpenGuide={openGuide}

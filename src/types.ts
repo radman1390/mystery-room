@@ -85,12 +85,30 @@ export interface RoomAudioState {
   mine: boolean
 }
 
+/** وضعیتِ صدای زندهٔ هر بازیکن — روی سرور نگه داشته می‌شود تا همه ببینند. */
+export interface PlayerVoice {
+  /** میکروفون خودش باز است */
+  mic: boolean
+  /** هدفون: شنیدنِ بقیه قطع، ولی میکروفون دست‌نخورده */
+  deaf: boolean
+  /** قطعِ کلِ صدا: نه می‌شنود، نه حرف می‌زند */
+  silent: boolean
+}
+
+export interface VoiceSignal {
+  from: string
+  to: string
+  kind: 'offer' | 'answer' | 'ice' | 'restart'
+  data: unknown
+}
+
 export interface PlayerInfo {
   id: string
   name: string
   isHost: boolean
   ready: boolean
   connected: boolean
+  voice: PlayerVoice
 }
 
 export interface BoardSnapshotCard {
