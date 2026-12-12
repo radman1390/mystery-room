@@ -12,6 +12,8 @@ import {
   assignCards,
   cleanBoard,
   cleanName,
+  cleanVoice,
+  createVoice,
   audioDuration,
   audioClock,
   createRoom,
@@ -122,6 +124,7 @@ export function attachGame(io) {
         ready: false,
         connected: true,
         bundle: [],
+        voice: createVoice(),
         joinedAt: Date.now(),
         lastSeen: Date.now(),
       }
@@ -240,6 +243,34 @@ export function attachGame(io) {
           board: clean,
         })
         emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('voice:set', ({ mic, deaf, silent } = {}, ack) => {
+      withRoom((room, player) => {
+        player.voice = cleanVoice({ mic, deaf, silent }, player.voice)
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // سیگنالینگِ WebRTC: فقط بین دو عضوِ همان اتاق رد و بدل می‌شود.
+    socket.on('voice:signal', ({ to, kind, data } = {}, ack) => {
+      withRoom((room, player) => {
+        const target = findPlayer(room, String(to ?? ''))
+        if (!target || target.id === player.id) return ack?.(publicError('مخاطبِ صدا پیدا نشد.'))
+        if (!['offer', 'answer', 'ice', 'restart'].includes(kind)) {
+          return ack?.(publicError('سیگنالِ صدا ناشناخته است.'))
+        }
+        if (!target.socketId) return ack?.({ ok: true })
+        io.to(target.socketId).emit('voice', {
+          from: player.id,
+          name: player.name,
+          to: target.id,
+          kind,
+          data,
+        })
         ack?.({ ok: true })
       })
     })
