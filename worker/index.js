@@ -15,6 +15,7 @@ import {
   audioClock,
   audioDuration,
   audioView,
+  cleanBoard,
   cleanName,
   createRoom,
   findPlayer,
@@ -562,6 +563,31 @@ async function handleRpc(env, body) {
         }
       }
       return fail(sent)
+    }
+
+    case 'board:share': {
+      const shared = await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (room.phase === 'lobby') {
+          return { error: 'تخته را وقتی بازی شروع شود می‌توانی نشان بدهی.' }
+        }
+        const board = cleanBoard(payload.board)
+        if (!board) return { error: 'تخته خالی است؛ اول یک کارت رویش بگذار.' }
+        addMessage(room, {
+          kind: 'board',
+          from: player.id,
+          fromName: player.name,
+          text: `${player.name} تختهٔ کارآگاهی‌اش را نشان داد.`,
+          board,
+        })
+        // تخته خودش با پیام می‌رود؛ یک رفت‌وبرگشتِ اضافهٔ «تغییر» لازم نیست.
+        return { publish: false }
+      })
+      if (shared.ok && shared.room) {
+        const last = shared.room.messages[shared.room.messages.length - 1]
+        if (last && last.kind === 'board') await deliverMessage(env, code, last)
+      }
+      return fail(shared)
     }
 
     case 'dm:send':
