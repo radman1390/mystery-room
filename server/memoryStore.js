@@ -3,10 +3,13 @@
 //  بعد از ری‌استارت خالی می‌شود؛ برای همین فقط محلی است.
 // ---------------------------------------------------------------------------
 
+import { SESSION_TTL_MS } from './accounts.js'
+
 export function createMemoryStore() {
   const accounts = new Map()
   const emails = new Map()
-  const sessions = new Map()
+  const sessions = new Map() // token → { userId, at }
+  const attempts = new Map() // key → { count, resetAt }
   const scores = new Map() // `${owner}|${week}` → { owner, week, name, points }
   const totals = new Map() // owner → { cases, name }
   const weeks = new Map()
@@ -28,12 +31,27 @@ export function createMemoryStore() {
       emails.set(key, account.id)
       return account
     },
-    async createSession(token, userId) {
-      sessions.set(String(token), String(userId))
+    async createSession(token, userId, at) {
+      sessions.set(String(token), { userId: String(userId), at: Number(at) || Date.now() })
     },
     async sessionUser(token) {
-      const id = sessions.get(String(token))
-      return id ? accounts.get(id) ?? null : null
+      const row = sessions.get(String(token))
+      if (!row) return null
+      if (Date.now() - row.at > SESSION_TTL_MS) {
+        sessions.delete(String(token))
+        return null
+      }
+      return accounts.get(row.userId) ?? null
+    },
+    async bumpAttempt(key, windowMs) {
+      const now = Date.now()
+      const row = attempts.get(String(key))
+      if (!row || row.resetAt <= now) {
+        attempts.set(String(key), { count: 1, resetAt: now + (Number(windowMs) || 0) })
+        return 1
+      }
+      row.count += 1
+      return row.count
     },
     async deleteSession(token) {
       sessions.delete(String(token))
