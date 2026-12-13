@@ -3,7 +3,12 @@ import type { GameState, Phase, RoomAudioState } from '../types'
 import type { VoiceApi } from '../lib/voice'
 import Lobby from './Lobby'
 import Chat from './Chat'
-import VoiceControls, { VoicePeers } from './VoiceControls'
+import VoiceControls, {
+  HostVoiceBar,
+  VoiceBanners,
+  VoicePeers,
+  VoiceTurnChip,
+} from './VoiceControls'
 import SecretCard from './SecretCard'
 import Detective from './Detective'
 import {
@@ -43,6 +48,9 @@ interface Props {
   audioBlocked: boolean
   onResumeAudio: () => void
   voice: VoiceApi
+  /** حالتِ استریمر: اسم‌ها پنهان می‌شوند */
+  streamer: boolean
+  onToggleStreamer: () => void
 }
 
 export default function Room({
@@ -57,10 +65,12 @@ export default function Room({
   audioBlocked,
   onResumeAudio,
   voice,
+  streamer,
+  onToggleStreamer,
 }: Props) {
   if (state.phase === 'lobby') {
     return (
-      <div className="app-shell">
+      <div className={`app-shell ${streamer ? 'is-streamer' : ''}`}>
         <ConnectionStrip online={online} live={live} liveEver={liveEver} />
         <Lobby
           state={state}
@@ -70,6 +80,8 @@ export default function Room({
           audioBlocked={audioBlocked}
           onResumeAudio={onResumeAudio}
           voice={voice}
+          streamer={streamer}
+          onToggleStreamer={onToggleStreamer}
         />
         <LeaveBar onLeave={onLeave} />
       </div>
@@ -88,6 +100,8 @@ export default function Room({
       audioBlocked={audioBlocked}
       onResumeAudio={onResumeAudio}
       voice={voice}
+      streamer={streamer}
+      onToggleStreamer={onToggleStreamer}
     />
   )
 }
@@ -142,6 +156,8 @@ function GameRoom({
   audioBlocked,
   onResumeAudio,
   voice,
+  streamer,
+  onToggleStreamer,
 }: Props) {
   const hostName = state.players.find((player) => player.isHost)?.name ?? ''
   const [tab, setTab] = useState<'scene' | 'chat' | 'private'>('scene')
@@ -149,6 +165,7 @@ function GameRoom({
   const [detOpen, setDetOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
+  const [hostVoice, setHostVoice] = useState(false)
 
   useEffect(() => {
     setTab('scene')
@@ -187,7 +204,7 @@ function GameRoom({
   const phaseIndex = RAIL.indexOf(state.phase)
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${streamer ? 'is-streamer' : ''}`}>
       <ConnectionStrip online={online} live={live} liveEver={liveEver} />
       <header className="game-header">
         <div className="gh-row">
@@ -232,7 +249,32 @@ function GameRoom({
 
         <div className="gh-voice-row">
           <VoiceControls voice={voice} />
+          <VoiceTurnChip voice={voice} />
           <VoicePeers voice={voice} />
+
+          {state.you.isHost && (
+            <button
+              type="button"
+              className={`voice-btn hv-open ${voice.ghost ? 'is-on' : ''}`}
+              aria-expanded={hostVoice}
+              onClick={() => setHostVoice((prev) => !prev)}
+              title="قطع، درخواستِ سکوت و نوبت برای بازیکن‌ها"
+            >
+              <span aria-hidden="true">☰</span>
+              <em>{hostVoice ? 'بستنِ کنترلِ صدا' : 'کنترلِ صدا'}</em>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`streamer-btn ${streamer ? 'is-on' : ''}`}
+            aria-pressed={streamer}
+            onClick={onToggleStreamer}
+            title="برای پخشِ زنده: اسم‌ها و آواتارها پنهان می‌شوند"
+          >
+            <span aria-hidden="true">{streamer ? '◉' : '◎'}</span>
+            <em>{streamer ? 'استریمر روشن' : 'استریمر'}</em>
+          </button>
 
           <div className="gh-players">
             {state.players.map((player) => (
@@ -264,6 +306,8 @@ function GameRoom({
           </div>
         </div>
 
+        {state.you.isHost && hostVoice && <HostVoiceBar state={state} voice={voice} />}
+
         <ol className="rail" aria-label="مراحلِ بازی">
           {RAIL.map((phase, index) => (
             <li
@@ -280,6 +324,8 @@ function GameRoom({
       </header>
 
       <main className="game">
+        <VoiceBanners state={state} voice={voice} />
+
         <div className="game-grid" data-tab={tab}>
           <section className="scene-col" aria-live="polite">
             {state.phase === 'briefing' && <BriefingPanel state={state} />}
