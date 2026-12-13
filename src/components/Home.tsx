@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { fa } from '../lib/fa'
+import Leaderboard from './Leaderboard'
+import type { AccountUser, WeeklyBoard } from '../lib/account'
 
 interface Props {
   initialCode: string
@@ -8,6 +10,13 @@ interface Props {
   onCreate: (name: string, targetPlayers: number) => void
   onJoin: (code: string, name: string) => void
   onOpenGuide: () => void
+  account: AccountUser | null
+  board: WeeklyBoard | null
+  guest: { cases: number; limit: number; blocked: boolean } | null
+  onOpenAuth: () => void
+  onOpenAccount: () => void
+  onRefreshBoard: () => void
+  googleReady: boolean
 }
 
 const COUNTS = [2, 3, 4, 5, 6]
@@ -19,9 +28,16 @@ export default function Home({
   onCreate,
   onJoin,
   onOpenGuide,
+  account,
+  board,
+  guest,
+  onOpenAuth,
+  onOpenAccount,
+  onRefreshBoard,
+  googleReady,
 }: Props) {
   const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : 'create')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(account?.name ?? '')
   const [code, setCode] = useState(initialCode.toUpperCase())
   const [target, setTarget] = useState(5)
 
@@ -66,6 +82,41 @@ export default function Home({
             </div>
           </div>
         </header>
+
+        <section className="ac-home-bar">
+          {account ? (
+            <>
+              <span className="ac-hello">
+                سلام، <strong>{account.name}</strong>
+              </span>
+              <button type="button" className="btn btn-ghost ac-bar-btn" onClick={onOpenAccount}>
+                حساب من
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="ac-hello">
+                {guest?.blocked
+                  ? 'دو پروندهٔ مهمان تمام شد. برای ادامه یک حساب بساز.'
+                  : `مهمان هستی — ${fa(guest?.cases ?? 0)} از ${fa(guest?.limit ?? 2)} پرونده.`}
+              </span>
+              <button type="button" className="btn btn-primary ac-bar-btn" onClick={onOpenAuth}>
+                ثبت‌نام یا ورود
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost ac-bar-btn ac-google-small"
+            onClick={onOpenAuth}
+            title={googleReady ? '' : 'کلیدِ OAuth گوگل تنظیم نشده است'}
+          >
+            ورود با گوگل
+            {!googleReady && <em>به‌زودی</em>}
+          </button>
+        </section>
+
+        <Leaderboard board={board} onRetry={onRefreshBoard} />
 
         <section className="entry">
           {initialCode.trim().length >= 3 && (
