@@ -249,11 +249,12 @@ export function attachGame(io) {
 
     // ------------------------------------------------ حساب و لیدربردِ هفتگی
 
+    const ip = String(socket.handshake.address ?? '')
     socket.on('auth:signup', (payload = {}, ack) => {
-      void accounts.signup(payload).then((result) => ack?.(result))
+      void accounts.signup({ ...payload, ip }).then((result) => ack?.(result))
     })
     socket.on('auth:login', (payload = {}, ack) => {
-      void accounts.login(payload).then((result) => ack?.(result))
+      void accounts.login({ ...payload, ip }).then((result) => ack?.(result))
     })
     socket.on('auth:logout', (payload = {}, ack) => {
       void accounts.logout(payload).then((result) => ack?.(result))
