@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { CASE, publicCase, bundlesFor, fragmentsFor, endingFor } from './case.js'
+import { casePoints } from './accounts.js'
 
 export const CASE_VIEW = publicCase()
 export const MAX_MESSAGES = 300
@@ -170,19 +171,60 @@ export function shuffle(list) {
   return a
 }
 
-export function createRoom({ code, name, targetPlayers, now = Date.now() }) {
-  const host = {
+// کارِ واقعیِ هر بازیکن در پرونده: سرنخ‌هایی که دیده، هایلایت و یادداشت.
+// فقط سرور این‌ها را می‌شمارد و امتیاز را خودش حساب می‌کند.
+export function createWork() {
+  return { clues: [], highlights: 0, notes: 0 }
+}
+
+export function newPlayer({ name, socketId = null, isHost = false, userId = null, guestId = '', accountName = '', now = Date.now() }) {
+  return {
     id: crypto.randomUUID(),
     name,
-    socketId: null,
-    isHost: true,
+    socketId,
+    isHost,
     ready: false,
     connected: true,
     bundle: [],
     voice: createVoice(),
+    work: createWork(),
+    userId: userId || null,
+    guestId: guestId || '',
+    accountName: accountName || '',
     joinedAt: now,
     lastSeen: now,
   }
+}
+
+// سرنخ فقط از کارت‌های خودِ بازیکن پذیرفته می‌شود؛ بقیه نادیده گرفته می‌شوند.
+export function cleanWorkEvent(raw, player) {
+  const kind = String(raw?.kind ?? '')
+  if (kind === 'clue') {
+    const id = String(raw?.id ?? '')
+    return player?.bundle?.includes(id) ? { kind, id } : null
+  }
+  if (kind === 'highlight' || kind === 'note') return { kind }
+  return null
+}
+
+export function recordWork(player, event) {
+  if (!player || !event) return
+  if (!player.work) player.work = createWork()
+  if (event.kind === 'clue') {
+    if (!player.work.clues.includes(event.id)) player.work.clues.push(event.id)
+    return
+  }
+  if (event.kind === 'highlight') {
+    player.work.highlights = Math.min(40, (Number(player.work.highlights) || 0) + 1)
+    return
+  }
+  if (event.kind === 'note') {
+    player.work.notes = Math.min(40, (Number(player.work.notes) || 0) + 1)
+  }
+}
+
+export function createRoom({ code, name, targetPlayers, now = Date.now(), userId = null, guestId = '', accountName = '' }) {
+  const host = newPlayer({ name, isHost: true, userId, guestId, accountName, now })
   const target = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Number(targetPlayers) || 5))
   return {
     code,
@@ -267,6 +309,7 @@ export function buildReveal(room) {
       culpritOk,
       misleaderOk,
       score: (culpritOk ? 100 : 0) + (misleaderOk ? 40 : 0),
+      points: casePoints({ work: p.work, culpritOk, misleaderOk }),
       cardTitles: fragmentsFor(p.bundle).map((f) => f.title),
     }
   })
@@ -299,6 +342,7 @@ export function stateFor(room, viewer, now = Date.now()) {
       name: viewer.name,
       isHost: viewer.id === room.hostId,
       ready: viewer.ready,
+      account: Boolean(viewer.userId),
       card: inGame ? fragmentsFor(viewer.bundle) : [],
     },
     players: room.players.map((p) => {
@@ -402,9 +446,12 @@ export function resetToLobby(room, now = Date.now()) {
   room.choiceResult = null
   room.finalVotes = {}
   room.reveal = null
+  room.credited = false
+  room.creditedWeek = null
   room.players.forEach((p) => {
     p.ready = false
     p.bundle = []
+    p.work = createWork()
   })
   system(room, 'اتاق آمادهٔ یک شبِ دیگر است.', now)
 }
