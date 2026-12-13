@@ -24,7 +24,25 @@ const io = new Server(server, {
 })
 
 app.get('/healthz', (_req, res) => {
-  res.json({ ok: true, mode: isProd ? 'production' : 'development' })
+  res.json({
+    ok: true,
+    mode: isProd ? 'production' : 'development',
+    // فقط برای تستِ محلی: جابه‌جاییِ ساعت و نوشتنِ امتیازِ ساختگی
+    test: process.env.MYSTERY_TEST === '1',
+    googleReady: Boolean(process.env.GOOGLE_CLIENT_ID),
+  })
+})
+
+// ورود با گوگل آماده است ولی بدونِ کلیدِ OAuth روشن نمی‌شود.
+app.get('/api/auth/google', (_req, res) => {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    res.status(503).json({
+      ok: false,
+      error: 'ورود با گوگل تنظیم نشده است. GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را بگذارید.',
+    })
+    return
+  }
+  res.status(501).json({ ok: false, error: 'مسیرِ گوگل آماده است ولی هنوز فعال نیست.' })
 })
 
 // صدا با پشتیبانی از Range سرو می‌شود (سروِ استاتیک همان مسیر را با کد ۲۰۰ می‌داد
