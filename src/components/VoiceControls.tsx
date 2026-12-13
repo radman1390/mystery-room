@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Picker from './Picker'
 import type { GameState, PlayerVoice, VoiceReason } from '../types'
 import type { VoiceApi } from '../lib/voice'
 import { VOICE_REASONS, reasonLabel } from '../lib/voiceReasons'
@@ -255,27 +256,25 @@ export function HostVoiceBar({ state, voice }: { state: GameState; voice: VoiceA
   return (
     <section className="host-voice" aria-label="کنترلِ صدای میزبان">
       <div className="hv-row">
-        <label className="hv-field">
-          <span>برای</span>
-          <select value={target} onChange={(event) => setTarget(event.target.value)}>
-            <option value="all">همه</option>
-            {others.map((player) => (
-              <option key={player.id} value={player.id}>
-                {player.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="hv-field">
-          <span>دلیل</span>
-          <select value={reason} onChange={(event) => setReason(event.target.value as VoiceReason)}>
-            {VOICE_REASONS.map((one) => (
-              <option key={one.key} value={one.key}>
-                {one.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="hv-field">
+          <Picker
+            label="برای"
+            value={target}
+            onChange={setTarget}
+            options={[
+              { value: 'all', label: 'همه' },
+              ...others.map((player) => ({ value: player.id, label: player.name })),
+            ]}
+          />
+        </div>
+        <div className="hv-field">
+          <Picker
+            label="دلیل"
+            value={reason}
+            onChange={(next) => setReason(next as VoiceReason)}
+            options={VOICE_REASONS.map((one) => ({ value: one.key, label: one.label }))}
+          />
+        </div>
         <button type="button" className="hv-btn" onClick={() => voice.askQuiet(target, reason)}>
           درخواستِ سکوت
         </button>
