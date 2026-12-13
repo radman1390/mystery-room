@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { CASE } from '../server/case.js'
+import { cleanGuestId, createAccountApi, creditCase, guestGuard } from '../server/accounts.js'
 import {
   AUDIO_VOICES,
   MAX_PLAYERS,
@@ -19,14 +20,17 @@ import {
   cleanName,
   cleanReason,
   cleanVoice,
+  cleanWorkEvent,
   createVoice,
   maySpeak,
   voiceControlOf,
   createRoom,
   findPlayer,
   publicError,
+  newPlayer,
   randomCode,
   reconcileHost,
+  recordWork,
   stateFor,
   stopAudioAtEnd,
 } from '../server/game.js'
@@ -120,6 +124,176 @@ function ensureSchema(env) {
   return schemaReady
 }
 
+/* ------------------------------------------------------- حساب و امتیاز D1 */
+
+let accountSchema = null
+
+function ensureAccountSchema(env) {
+  if (!accountSchema) {
+    accountSchema = env.DB.exec(
+      'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass TEXT NOT NULL, created_at INTEGER NOT NULL);\n' +
+        'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL);\n' +
+        'CREATE TABLE IF NOT EXISTS scores (owner TEXT NOT NULL, week TEXT NOT NULL, name TEXT NOT NULL DEFAULT \'\', points INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, week));\n' +
+        'CREATE TABLE IF NOT EXISTS totals (owner TEXT PRIMARY KEY, cases INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT \'\');\n' +
+        'CREATE TABLE IF NOT EXISTS weeks (week TEXT PRIMARY KEY, snapshot TEXT NOT NULL, archived_at INTEGER NOT NULL);\n' +
+        'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
+          )
+      .then(() => true)
+      .catch(async (error) => {
+        // اگر exec چند دستوری کار نکرد، جدول‌ها را یکی‌یکی بساز.
+        const statements = [
+          'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass TEXT NOT NULL, created_at INTEGER NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)',
+          "CREATE TABLE IF NOT EXISTS scores (owner TEXT NOT NULL, week TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', points INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, week))",
+          "CREATE TABLE IF NOT EXISTS totals (owner TEXT PRIMARY KEY, cases INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '')",
+          'CREATE TABLE IF NOT EXISTS weeks (week TEXT PRIMARY KEY, snapshot TEXT NOT NULL, archived_at INTEGER NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+        ]
+        for (const sql of statements) {
+          await env.DB.prepare(sql).run()
+        }
+        console.error('accounts schema retried', error?.message ?? error)
+        return true
+      })
+      .catch((error) => {
+        accountSchema = null
+        throw error
+      })
+  }
+  return accountSchema
+}
+
+function d1Store(env) {
+  return {
+    async accountById(id) {
+      return (await env.DB.prepare('SELECT id, email, name, pass FROM accounts WHERE id = ?').bind(String(id)).first()) ?? null
+    },
+    async accountByEmail(email) {
+      return (
+        (await env.DB.prepare('SELECT id, email, name, pass FROM accounts WHERE email = ?')
+          .bind(String(email))
+          .first()) ?? null
+      )
+    },
+    async createAccount({ email, name, pass, createdAt }) {
+      const account = { id: crypto.randomUUID(), email, name, pass, createdAt }
+      await env.DB.prepare('INSERT INTO accounts (id, email, name, pass, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(account.id, account.email, account.name, account.pass, account.createdAt)
+        .run()
+      return account
+    },
+    async createSession(token, userId) {
+      await env.DB.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)')
+        .bind(String(token), String(userId), Date.now())
+        .run()
+    },
+    async sessionUser(token) {
+      const row = await env.DB.prepare(
+        'SELECT a.id, a.email, a.name, a.pass FROM sessions s JOIN accounts a ON a.id = s.user_id WHERE s.token = ?',
+      )
+        .bind(String(token))
+        .first()
+      return row ?? null
+    },
+    async deleteSession(token) {
+      await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(String(token)).run()
+    },
+    async totals(owner) {
+      const row = await env.DB.prepare('SELECT cases, name FROM totals WHERE owner = ?').bind(String(owner)).first()
+      return row ? { cases: Number(row.cases) || 0, name: row.name ?? '' } : { cases: 0, name: '' }
+    },
+    async bumpTotals(owner, delta, name) {
+      const key = String(owner)
+      await env.DB.prepare(
+        'INSERT INTO totals (owner, cases, name) VALUES (?, ?, ?) ' +
+          'ON CONFLICT(owner) DO UPDATE SET cases = totals.cases + excluded.cases, ' +
+          'name = CASE WHEN excluded.name <> \'\' THEN excluded.name ELSE totals.name END',
+      )
+        .bind(key, Math.max(0, Number(delta) || 0), String(name ?? ''))
+        .run()
+    },
+    async clearOwner(owner) {
+      const key = String(owner)
+      await env.DB.prepare('DELETE FROM totals WHERE owner = ?').bind(key).run()
+      await env.DB.prepare('DELETE FROM scores WHERE owner = ?').bind(key).run()
+    },
+    async addScore(owner, week, points, name) {
+      await env.DB.prepare(
+        'INSERT INTO scores (owner, week, name, points) VALUES (?, ?, ?, ?) ' +
+          'ON CONFLICT(owner, week) DO UPDATE SET points = scores.points + excluded.points, ' +
+          'name = CASE WHEN excluded.name <> \'\' THEN excluded.name ELSE scores.name END',
+      )
+        .bind(String(owner), String(week), String(name ?? ''), Math.max(0, Number(points) || 0))
+        .run()
+    },
+    async scoreOf(owner, week) {
+      const row = await env.DB.prepare('SELECT points FROM scores WHERE owner = ? AND week = ?')
+        .bind(String(owner), String(week))
+        .first()
+      return { points: Number(row?.points) || 0 }
+    },
+    async topWeek(week, limit = 10) {
+      const rows = await env.DB.prepare(
+        'SELECT owner, name, points FROM scores WHERE week = ? AND points > 0 ORDER BY points DESC, name ASC LIMIT ?',
+      )
+        .bind(String(week), Number(limit) || 10)
+        .all()
+      return (rows?.results ?? []).map((row) => ({
+        owner: row.owner,
+        name: row.name ?? '',
+        points: Number(row.points) || 0,
+      }))
+    },
+    async rankOf(owner, week) {
+      const mine = Number(
+        (await env.DB.prepare('SELECT points FROM scores WHERE owner = ? AND week = ?')
+          .bind(String(owner), String(week))
+          .first())?.points,
+      ) || 0
+      if (mine <= 0) return { rank: null, points: 0 }
+      const ahead = Number(
+        (await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE week = ? AND points > ?')
+          .bind(String(week), mine)
+          .first())?.n,
+      ) || 0
+      return { rank: ahead + 1, points: mine }
+    },
+    async archiveWeek(week, rows, at) {
+      await env.DB.prepare('INSERT OR IGNORE INTO weeks (week, snapshot, archived_at) VALUES (?, ?, ?)')
+        .bind(String(week), JSON.stringify(rows ?? []), at ?? Date.now())
+        .run()
+    },
+    async archivedWeek(week) {
+      const row = await env.DB.prepare('SELECT week, snapshot, archived_at FROM weeks WHERE week = ?')
+        .bind(String(week))
+        .first()
+      if (!row) return null
+      return { week: row.week, rows: JSON.parse(row.snapshot), at: Number(row.archived_at) || 0 }
+    },
+    async meta(key) {
+      const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(String(key)).first()
+      return row?.value ?? null
+    },
+    async setMeta(key, value) {
+      await env.DB.prepare(
+        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+        .bind(String(key), String(value))
+        .run()
+    },
+  }
+}
+
+async function identityOf(env, auth) {
+  const token = String(auth?.token ?? '')
+  const account = token ? await d1Store(env).sessionUser(token) : null
+  return {
+    userId: account?.id ?? null,
+    accountName: account?.name ?? '',
+    guestId: cleanGuestId(auth?.guestId),
+  }
+}
+
 async function readRoom(env, code) {
   const row = await env.DB.prepare('SELECT data, rev FROM rooms WHERE code = ?')
     .bind(code)
@@ -174,7 +348,7 @@ async function mutateRoom(env, code, playerId, run) {
     const player = playerId ? findPlayer(room, playerId) : null
     // پایانِ نوار باید ذخیره شود؛ وگرنه هر خواندن دوباره «در حالِ پخش» می‌بیند.
     stopAudioAtEnd(room, now)
-    const outcome = run(room, player, now)
+    const outcome = await run(room, player, now)
     if (outcome?.error) {
       return { ok: false, error: outcome.error, reason: outcome.reason }
     }
@@ -205,7 +379,7 @@ function reply(result, extra) {
   return { ok: true, state: stateFor(result.room, viewer), ...extra }
 }
 
-async function createRoomRpc(env, payload) {
+async function createRoomRpc(env, payload, who = {}) {
   await ensureSchema(env)
   const name = cleanName(payload.name)
   if (name.length < 2) return publicError('اسم باید دستِ‌کم دو حرف باشد.')
@@ -213,7 +387,7 @@ async function createRoomRpc(env, payload) {
   const now = Date.now()
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const code = randomCode()
-    const room = createRoom({ code, name, targetPlayers: payload.targetPlayers, now })
+    const room = createRoom({ code, name, targetPlayers: payload.targetPlayers, now, ...who })
     addMessage(room, { kind: 'system', from: null, fromName: '', text: `${name} اتاق را ساخت.` }, now)
     try {
       await env.DB.prepare(
@@ -236,7 +410,7 @@ async function createRoomRpc(env, payload) {
   return publicError('کدِ اتاق آزاد پیدا نشد؛ یک بار دیگر تلاش کنید.')
 }
 
-async function joinRoomRpc(env, payload) {
+async function joinRoomRpc(env, payload, who = {}) {
   await ensureSchema(env)
   const code = String(payload.code ?? '').toUpperCase().trim()
   const name = cleanName(payload.name)
@@ -255,18 +429,7 @@ async function joinRoomRpc(env, payload) {
     if (room.players.some((p) => p.name === name)) {
       return publicError('این اسم در اتاق هست؛ یک اسم دیگر انتخاب کنید.')
     }
-    const player = {
-      id: crypto.randomUUID(),
-      name,
-      socketId: null,
-      isHost: false,
-      ready: false,
-      connected: true,
-      bundle: [],
-      voice: createVoice(),
-      joinedAt: now,
-      lastSeen: now,
-    }
+    const player = newPlayer({ name, ...who, now })
     room.players.push(player)
     addMessage(room, { kind: 'system', from: null, fromName: '', text: `${name} وارد اتاق شد.` }, now)
     if (!(await writeRoom(env, room, rev, now))) {
@@ -326,8 +489,24 @@ async function stateRpc(env, code, playerId) {
 
 async function handleApi(request, env, url) {
   await ensureSchema(env)
-  if (url.pathname === '/api/health') return json({ ok: true, live: Boolean(env.REALTIME) })
+  await ensureAccountSchema(env)
+  if (url.pathname === '/api/health') {
+    return json({ ok: true, live: Boolean(env.REALTIME), testClock: env.TEST_CLOCK === '1' })
+  }
   if (url.pathname === '/api/realtime/ticket') return handleTicket(request, env)
+  // ورود با گوگل آماده است ولی بدونِ کلیدِ OAuth روشن نمی‌شود.
+  if (url.pathname === '/api/auth/google') {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      return json(
+        {
+          ok: false,
+          error: 'ورود با گوگل تنظیم نشده است. GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در Secrets بگذارید.',
+        },
+        503,
+      )
+    }
+    return json({ ok: false, error: 'مسیرِ گوگل آماده است ولی هنوز فعال نیست.' }, 501)
+  }
   // فقط جای صدا را برمی‌گرداند؛ برای هم‌ترازیِ سریعِ پخش بین بازیکن‌ها.
   if (url.pathname === '/api/audio') {
     if (request.method !== 'GET') return json({ ok: false, error: 'method' }, 405)
@@ -419,11 +598,33 @@ async function handleRpc(env, body) {
   const event = String(body?.event ?? '')
   const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {}
   const session = body?.session && typeof body.session === 'object' ? body.session : {}
+  const auth = body?.auth && typeof body.auth === 'object' ? body.auth : {}
+  const token = String(auth.token ?? '')
+  const guestId = String(auth.guestId ?? '')
   const code = String(session.code ?? '').toUpperCase().trim()
   const playerId = String(session.playerId ?? '')
 
-  if (event === 'room:create') return createRoomRpc(env, payload)
-  if (event === 'room:join') return joinRoomRpc(env, payload)
+  await ensureAccountSchema(env)
+  const store = d1Store(env)
+  const accounts = createAccountApi(store, { googleReady: Boolean(env.GOOGLE_CLIENT_ID) })
+
+  if (event === 'auth:signup') return accounts.signup({ ...payload, guestId })
+  if (event === 'auth:login') return accounts.login(payload)
+  if (event === 'auth:logout') return accounts.logout({ token })
+  if (event === 'account:me') return accounts.me({ token, guestId })
+  if (event === 'board:weekly') return accounts.board({ token, guestId })
+
+  if (event.startsWith('test:')) {
+    if (env.TEST_CLOCK !== '1') return publicError('حالتِ تست خاموش است.')
+    if (event === 'test:clock') return accounts.setClock(payload)
+    if (event === 'test:seed') return accounts.seedScore(payload)
+    if (event === 'test:archived') return { ok: true, archived: await store.archivedWeek(String(payload.week ?? '')) }
+    return publicError('درخواستِ تستِ ناشناخته.')
+  }
+
+  const who = await identityOf(env, auth)
+  if (event === 'room:create') return createRoomRpc(env, payload, who)
+  if (event === 'room:join') return joinRoomRpc(env, payload, who)
   if (!code || !playerId) return publicError('نشستِ بازی پیدا نشد. دوباره وارد اتاق شوید.')
 
   if (event === 'voice:signal') {
@@ -569,14 +770,30 @@ async function handleRpc(env, body) {
       }))
 
     case 'game:advance':
-      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+      return fail(await mutateRoom(env, code, playerId, async (room, player) => {
         if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
         if (player.id !== room.hostId) return { error: 'فقط میزبان می‌تواند مرحله را عوض کند.' }
-        if (room.phase === 'lobby' && room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
-          return { error: 'برای شروع دستِ‌کم دو بازیکن لازم است.' }
+        if (room.phase === 'lobby') {
+          if (room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
+            return { error: 'برای شروع دستِ‌کم دو بازیکن لازم است.' }
+          }
+          const blocked = await guestGuard(store, player)
+          if (blocked) return { error: blocked, reason: 'guest-limit' }
         }
         advance(room)
+        // امتیازِ پایانِ پرونده فقط همین‌جا، روی سرور، حساب و ثبت می‌شود.
+        if (room.reveal) await creditCase(store, room, Date.now())
         return {}
+      }))
+
+    case 'case:progress':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (room.phase === 'lobby') return { error: 'امتیازِ پرونده وقتی بازی شروع شود حساب می‌شود.' }
+        const event = cleanWorkEvent(payload, player)
+        if (!event) return { error: 'این کار برای این پرونده ثبت نمی‌شود.' }
+        recordWork(player, event)
+        return { publish: false }
       }))
 
     case 'secret:ready':
