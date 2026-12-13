@@ -10,6 +10,12 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 export const GUEST_CASE_LIMIT = 2
 export const BOARD_SIZE = 10
 
+/** نشست بعد از سی روز منقضی می‌شود. */
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+/** حداکثر ده تلاشِ ورود/ثبت‌نام از یک ایمیل و یک IP در هر ۱۵ دقیقه. */
+export const LOGIN_WINDOW_MS = 15 * 60 * 1000
+export const LOGIN_MAX_TRIES = 10
+
 // جدولِ امتیاز: هر کارِ واقعیِ داخلِ بازی، جدا و با سقف.
 export const POINTS = {
   clue: 6,
@@ -144,6 +150,20 @@ export function newToken() {
   return hex(crypto.getRandomValues(new Uint8Array(24)))
 }
 
+/**
+ * سدِ سادهٔ تلاش: کلید از ایمیل و IP ساخته می‌شود. بعد از ده تلاش، ۱۵ دقیقه
+ * بسته می‌شود تا کسی نتواند رمز را پشتِ سرِ هم امتحان کند.
+ */
+async function attemptBlock(store, ip, email) {
+  if (typeof store.bumpAttempt !== 'function') return ''
+  const key = `rl:${String(ip || 'unknown').slice(0, 60)}:${String(email || '').slice(0, 120)}`
+  const count = await store.bumpAttempt(key, LOGIN_WINDOW_MS)
+  if (Number(count) > LOGIN_MAX_TRIES) {
+    return 'تلاش‌های زیاد از این دستگاه. پانزده دقیقهٔ دیگر دوباره تلاش کن.'
+  }
+  return ''
+}
+
 /* ----------------------------------------------------------------- امتیاز */
 
 export function workPoints(work) {
@@ -222,11 +242,13 @@ export function createAccountApi(store, options = {}) {
   }
 
   return {
-    async signup({ email, password, name, guestId } = {}) {
+    async signup({ email, password, name, guestId, ip } = {}) {
       const mail = cleanEmail(email)
       const display = cleanDisplayName(name)
       const problem = emailProblem(mail) || nameProblem(display) || passwordProblem(password)
       if (problem) return { ok: false, error: problem }
+      const blocked = await attemptBlock(store, ip, mail)
+      if (blocked) return { ok: false, error: blocked }
       if (await store.accountByEmail(mail)) {
         return { ok: false, error: 'این ایمیل قبلاً ثبت شده است. وارد شو.' }
       }
@@ -260,9 +282,11 @@ export function createAccountApi(store, options = {}) {
       }
     },
 
-    async login({ email, password } = {}) {
+    async login({ email, password, ip } = {}) {
       const mail = cleanEmail(email)
       if (!mail || !password) return { ok: false, error: 'ایمیل و رمز را بنویس.' }
+      const blocked = await attemptBlock(store, ip, mail)
+      if (blocked) return { ok: false, error: blocked }
       const account = await store.accountByEmail(mail)
       if (!account || !(await verifyPassword(password, account.pass))) {
         return { ok: false, error: 'ایمیل یا رمز درست نیست.' }
