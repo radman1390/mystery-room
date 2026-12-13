@@ -17,8 +17,11 @@ import {
   audioView,
   cleanBoard,
   cleanName,
+  cleanReason,
   cleanVoice,
   createVoice,
+  maySpeak,
+  voiceControlOf,
   createRoom,
   findPlayer,
   publicError,
@@ -632,10 +635,108 @@ async function handleRpc(env, body) {
     case 'voice:set':
       return fail(await mutateRoom(env, code, playerId, (room, player) => {
         if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (payload.mic === true && !maySpeak(room, player)) {
+          return { error: 'الان نوبتِ تو نیست یا میزبان میکروفونت را بسته است.' }
+        }
         player.voice = cleanVoice(
           { mic: payload.mic, deaf: payload.deaf, silent: payload.silent },
           player.voice,
         )
+        return {}
+      }))
+
+    case 'voice:request':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'درخواستِ سکوت فقط دستِ میزبان است.' }
+        const control = voiceControlOf(room)
+        const reason = cleanReason(payload.reason)
+        const target = String(payload.to ?? 'all')
+        if (target === 'all') {
+          for (const one of room.players) {
+            if (one.id === room.hostId || one.voice?.silent) continue
+            control.requests[one.id] = { reason, at: now }
+          }
+        } else {
+          const one = findPlayer(room, target)
+          if (!one || one.id === room.hostId) return { error: 'بازیکن پیدا نشد.' }
+          control.requests[one.id] = { reason, at: now }
+        }
+        return {}
+      }))
+
+    case 'voice:request:reply':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        const control = voiceControlOf(room)
+        if (!control.requests[player.id]) return { error: 'درخواستی برای تو نیست.' }
+        delete control.requests[player.id]
+        if (payload.accept === true) {
+          player.voice = cleanVoice({ mic: false }, player.voice)
+        }
+        return {}
+      }))
+
+    case 'voice:host:mute':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'قطعِ صدا فقط دستِ میزبان است.' }
+        const one = findPlayer(room, String(payload.playerId ?? ''))
+        if (!one || one.id === room.hostId) return { error: 'بازیکن پیدا نشد.' }
+        const reason = cleanReason(payload.reason)
+        one.voice = cleanVoice({ mic: false, hostMuted: true, hostMuteReason: reason }, one.voice)
+        voiceControlOf(room).muteReason = reason
+        return {}
+      }))
+
+    case 'voice:host:unmute':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'باز کردنِ صدا فقط دستِ میزبان است.' }
+        const one = findPlayer(room, String(payload.playerId ?? ''))
+        if (!one) return { error: 'بازیکن پیدا نشد.' }
+        one.voice = cleanVoice({ hostMuted: false, hostMuteReason: '' }, one.voice)
+        delete voiceControlOf(room).unmute[one.id]
+        return {}
+      }))
+
+    case 'voice:unmute:ask':
+      return fail(await mutateRoom(env, code, playerId, (room, player, now) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (!player.voice?.hostMuted) return { error: 'میکروفونِ تو بسته نیست.' }
+        voiceControlOf(room).unmute[player.id] = { playerId: player.id, name: player.name, at: now }
+        return {}
+      }))
+
+    case 'voice:ghost':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'قطعِ همه فقط دستِ میزبان است.' }
+        const control = voiceControlOf(room)
+        control.ghost = payload.on === true
+        if (control.ghost) {
+          control.turnId = null
+          for (const one of room.players) {
+            if (one.id === room.hostId) continue
+            one.voice = cleanVoice({ mic: false }, one.voice)
+          }
+        }
+        return {}
+      }))
+
+    case 'voice:turn':
+      return fail(await mutateRoom(env, code, playerId, (room, player) => {
+        if (!player) return { error: 'نشستِ تو در این اتاق پیدا نشد.' }
+        if (player.id !== room.hostId) return { error: 'نوبت‌دادن فقط دستِ میزبان است.' }
+        const control = voiceControlOf(room)
+        if (payload.playerId === null || payload.playerId === undefined) {
+          control.turnId = null
+        } else {
+          const one = findPlayer(room, String(payload.playerId))
+          if (!one) return { error: 'بازیکن پیدا نشد.' }
+          control.ghost = true
+          control.turnId = one.id
+        }
         return {}
       }))
 
