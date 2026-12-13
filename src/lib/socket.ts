@@ -8,6 +8,8 @@ import { connectRealtime, type RealtimeConnection } from './realtime'
 
 const SESSION_KEY = 'mystery-room:session'
 const ROOM_KEY = 'mystery-room:last-room'
+const TOKEN_KEY = 'mystery-room:token'
+const GUEST_KEY = 'mystery-room:guest'
 // پشتیبانِ اتصالِ زنده است، نه مسیرِ اصلی: با اتصالِ زنده هر ۲۰ ثانیه و بدونِ آن
 // هر ۳ ثانیه. قبلاً ۱۲ ثانیه بود و وقتی سوکت قطع می‌شد پیام‌ها همان‌قدر دیر می‌رسیدند.
 const POLL_TICK_MS = 1_000
@@ -134,7 +136,7 @@ class GameSocket {
         cache: 'no-store',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event, payload, session }),
+        body: JSON.stringify({ event, payload, session, auth: authNow() }),
       })
       if (!response.ok && response.status >= 500) {
         this.setConnected(false)
@@ -284,6 +286,44 @@ export const socket = new GameSocket()
 
 export function emitAck<T = Ack>(event: string, payload?: unknown): Promise<T> {
   return socket.rpc(event, payload) as unknown as Promise<T>
+}
+
+/** توکنِ حساب و شناسهٔ مهمان؛ همراهِ هر درخواست می‌رود. */
+export function authNow(): { token: string; guestId: string } {
+  return { token: loadToken(), guestId: guestIdNow() }
+}
+
+export function loadToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function saveToken(token: string) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* حافظهٔ مرورگر در دسترس نیست */
+  }
+}
+
+/** شناسهٔ مهمان، یک بار ساخته و روی همین مرورگر می‌ماند. */
+export function guestIdNow(): string {
+  try {
+    const saved = localStorage.getItem(GUEST_KEY)
+    if (saved && /^[A-Za-z0-9-]{6,64}$/.test(saved)) return saved
+    const made =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `g-${Math.random().toString(36).slice(2, 12)}`
+    localStorage.setItem(GUEST_KEY, made)
+    return made
+  } catch {
+    return ''
+  }
 }
 
 export function loadSession(): StoredSession | null {
