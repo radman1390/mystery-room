@@ -9,11 +9,11 @@ import assert from 'node:assert/strict'
 const BASE = (process.argv[2] ?? process.env.URL ?? 'http://127.0.0.1:8787').replace(/\/$/, '')
 const log = (...args) => console.log('  ✓', ...args)
 
-async function rpc(event, payload, session) {
+async function rpc(event, payload, session, auth) {
   const response = await fetch(`${BASE}/api/rpc`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event, payload, session }),
+    body: JSON.stringify({ event, payload, session, auth }),
   })
   assert.equal(response.status, 200, `rpc ${event} → ${response.status}`)
   return response.json()
@@ -44,7 +44,12 @@ assert.equal(wrongCode.ok, false)
 assert.match(wrongCode.error, /پیدا نشد/, 'خطای کدِ اشتباه فارسی است')
 log('کدِ اشتباه → پیامِ فارسی')
 
-const host = await rpc('room:create', { name: 'میزبان', targetPlayers: 2 })
+const guestIdA = `online-a-${Date.now()}`
+const guestIdB = `online-b-${Date.now()}`
+const authA = { guestId: guestIdA }
+const authB = { guestId: guestIdB }
+
+const host = await rpc('room:create', { name: 'میزبان', targetPlayers: 2 }, undefined, authA)
 assert.equal(host.ok, true)
 assert.equal(host.state.players.length, 1)
 assert.equal(host.state.targetPlayers, 2)
@@ -52,7 +57,7 @@ log(`اتاقِ دو‌نفره ساخته شد: ${host.code}`)
 
 const hostSession = { code: host.code, playerId: host.playerId }
 
-const guest = await rpc('room:join', { code: host.code.toLowerCase(), name: 'سارا' })
+const guest = await rpc('room:join', { code: host.code.toLowerCase(), name: 'سارا' }, undefined, authB)
 assert.equal(guest.ok, true, guest.error)
 const guestSession = { code: guest.code, playerId: guest.playerId }
 assert.equal(guest.state.players.length, 2)
@@ -262,5 +267,83 @@ assert.equal(stale.status, 404, 'نشستِ ناشناس ۴۰۴ می‌گیرد'
 const missing = await fetchState({ code: 'ZZZZ', playerId: 'ghost' })
 assert.equal(missing.status, 404)
 log('اتاق/نشستِ ناموجود ۴۰۴ می‌دهد')
+
+// ------------------------------------------- مرحلهٔ ۴: حساب، امتیاز، لیدربرد
+const onlineHealth = await (await fetch(`${BASE}/api/health`)).json()
+
+const hostMe = await rpc('account:me', undefined, undefined, authA)
+assert.equal(hostMe.ok, true, hostMe.error)
+assert.equal(hostMe.account, null, 'مهمان حساب ندارد')
+assert.equal(hostMe.guest.cases, 1, 'یک پروندهٔ مهمان شمرده شد')
+assert.equal(hostMe.guest.blocked, false)
+log('مهمان: یک پرونده شمرده شد و سقفش دو است')
+
+const weeklyBoard = await rpc('board:weekly', undefined, undefined, authA)
+assert.equal(weeklyBoard.ok, true, weeklyBoard.error)
+assert.equal(weeklyBoard.you.name, 'میزبان', 'اسمِ مهمان در لیدربرد هست')
+assert.ok(weeklyBoard.you.points > 0, 'امتیازِ پرونده ثبت شد')
+log(`امتیازِ هفته روی سرور ثبت شد: ${weeklyBoard.you.points}`)
+
+// کلاینت نمی‌تواند امتیاز بفرستد
+const cheat = await rpc('case:progress', { kind: 'points', points: 9999 }, hostSession, authA)
+assert.equal(cheat.ok, false, 'امتیازِ دستی از کلاینت رد می‌شود')
+const fakeClue = await rpc('case:progress', { kind: 'clue', id: 'nope', points: 9999 }, hostSession, authA)
+assert.equal(fakeClue.ok, false, 'سرنخِ ساختگی رد می‌شود')
+const afterCheat = await rpc('board:weekly', undefined, undefined, authA)
+assert.equal(afterCheat.you.points, weeklyBoard.you.points, 'امتیاز عوض نشد')
+log('امتیازِ دستیِ کلاینت رد شد و جدول عوض نشد')
+
+// ثبت‌نام و انتقالِ پروندهٔ مهمان
+const email = `online-${Date.now()}@example.com`
+const signup = await rpc('auth:signup', { email, password: 'kalam1234', name: 'سارا' }, undefined, authA)
+assert.equal(signup.ok, true, signup.error)
+assert.ok(signup.token, 'توکنِ نشست برگشت')
+assert.equal(signup.mergedCases, 1, 'پروندهٔ مهمان به حساب منتقل شد')
+const token = signup.token
+const signedMe = await rpc('account:me', undefined, undefined, { token, guestId: guestIdA })
+assert.equal(signedMe.account.name, 'سارا')
+assert.equal(signedMe.stats.cases, 1, 'تعدادِ پرونده روی حساب است')
+assert.ok(signedMe.stats.points > 0, 'امتیازِ هفته روی حساب است')
+const emptiedGuest = await rpc('account:me', undefined, undefined, authA)
+assert.equal(emptiedGuest.guest.cases, 0, 'پرونده‌های مهمان خالی شد')
+log('ثبت‌نام: پرونده و امتیازِ مهمان روی حساب آمد')
+
+const badLogin = await rpc('auth:login', { email, password: 'ghalat-999' })
+assert.equal(badLogin.ok, false, 'رمزِ اشتباه رد می‌شود')
+const goodLogin = await rpc('auth:login', { email, password: 'kalam1234' })
+assert.equal(goodLogin.ok, true, goodLogin.error)
+await rpc('auth:logout', undefined, undefined, { token: goodLogin.token })
+const afterLogout = await rpc('account:me', undefined, undefined, { token: goodLogin.token })
+assert.equal(afterLogout.account, null, 'خروج نشست را می‌بندد')
+log('ورود/خروج و ردِ رمزِ اشتباه')
+
+// جدولِ ده‌نفره و صفر شدنِ هفته — فقط روی محیطی که ساعتِ تست دارد
+if (!onlineHealth.testClock) {
+  console.log('  · ساعتِ تست خاموش است؛ بخشِ صفر شدنِ هفته روی این آدرس رد شد.')
+} else {
+  const weekNow = weeklyBoard.week
+  for (let i = 1; i <= 12; i += 1) {
+    await rpc('test:seed', { name: `بازیکن${i}`, points: 1000 + i, owner: `seed-${i}` })
+  }
+  const full = await rpc('board:weekly', undefined, undefined, { token, guestId: guestIdA })
+  assert.equal(full.top.length, 10, 'فقط ده نفرِ اول')
+  assert.ok(full.top[0].points >= 1012, 'بیشترین امتیاز اول است')
+  assert.ok(full.top.every((row, index) => index === 0 || full.top[index - 1].points >= row.points), 'جدول نزولی است')
+  assert.equal(full.you.inTop, false, 'جای من بیرونِ ده نفر است')
+  assert.ok(full.you.rank > 10, 'رتبهٔ من حساب می‌شود')
+  log('لیدربرد ده نفرِ اول + جای خودم بیرونِ جدول')
+
+  const shifted = await rpc('test:clock', { shiftMs: 8 * 24 * 60 * 60 * 1000 })
+  assert.equal(shifted.ok, true, shifted.error)
+  const nextWeek = await rpc('board:weekly', undefined, undefined, { token, guestId: guestIdA })
+  assert.notEqual(nextWeek.week, weekNow, 'کلیدِ هفته عوض شد')
+  assert.equal(nextWeek.top.length, 0, 'هفتهٔ نو از صفر شروع می‌شود')
+  assert.equal(nextWeek.you.points, 0, 'امتیازِ هفتهٔ قبل با هفتهٔ نو جمع نشد')
+  const archived = await rpc('test:archived', { week: weekNow })
+  assert.ok(archived.archived, 'هفتهٔ قبل آرشیو شد')
+  assert.ok(archived.archived.rows[0].points >= 1012, 'آرشیو همان امتیازها را دارد')
+  log('هفتهٔ قبل آرشیو شد و هفتهٔ نو صفر است')
+  await rpc('test:clock', { shiftMs: 0 })
+}
 
 console.log('\n  همهٔ بررسی‌های آنلاین سبز است.\n')
