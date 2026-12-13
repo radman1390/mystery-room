@@ -6,6 +6,7 @@ import '@fontsource/vazirmatn/800.css'
 import './styles.css'
 import './detective.css'
 import './voice.css'
+import './account.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(
