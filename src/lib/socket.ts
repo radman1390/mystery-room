@@ -359,6 +359,15 @@ function saveLastRoom(code: string) {
   }
 }
 
+/** کدِ آخرین اتاق را پاک می‌کند؛ بعد از «خروج» دیگر کدی در فرم نمی‌ماند. */
+export function clearLastRoom() {
+  try {
+    sessionStorage.removeItem(ROOM_KEY)
+  } catch {
+    /* بی‌اهمیت */
+  }
+}
+
 export function loadLastCode(): string {
   try {
     return sessionStorage.getItem(ROOM_KEY) ?? ''
