@@ -619,3 +619,94 @@
     max-width: 9rem;
   }
 }
+
+/* ------------------------------------------------ پنلِ «مشکل صدا؟» */
+
+.voice-dock {
+  position: relative;
+}
+
+.voice-btn.is-diag {
+  border-style: dashed;
+}
+
+.voice-btn.is-hint {
+  border-color: rgba(224, 176, 112, 0.75);
+  background: rgba(224, 176, 112, 0.16);
+  color: var(--amber-bright);
+  animation: voice-hint 1.6s ease-in-out infinite;
+}
+
+@keyframes voice-hint {
+  50% {
+    box-shadow: 0 0 0 4px rgba(224, 176, 112, 0.12);
+  }
+}
+
+.voice-diag {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: min(340px, 92vw);
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, #241d17, #191410);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.voice-diag header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.voice-diag header strong {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.voice-diag-line {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  line-height: 1.8;
+  color: var(--text-soft);
+}
+
+.voice-diag ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.voice-diag li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.voice-diag-name {
+  flex: 1 1 100%;
+  color: var(--text-soft);
+}
+
+.voice-diag-err {
+  flex: 1 1 100%;
+  margin: 4px 0 0;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(155, 27, 34, 0.16);
+  color: #f0c3c1;
+  font-size: 0.7rem;
+  line-height: 1.8;
+}
