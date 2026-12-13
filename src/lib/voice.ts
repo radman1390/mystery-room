@@ -8,10 +8,69 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GameState, VoiceReason, VoiceSignal } from '../types'
 import { emitAck, socket } from './socket'
 
-const ICE_SERVERS: RTCIceServer[] = [
+/** پشتیبانِ همیشگی: STUNِ فعلی + یک TURNِ عمومی (Open Relay). */
+const FALLBACK_ICE: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
+  {
+    urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443'],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ]
+
+/**
+ * فهرستِ ICE: اول از متغیرهای محیطیِ بیلد (VITE_TURN_URL/USER/PASS)،
+ * بعد از /api/ice روی سرور، و اگر هیچ‌کدام نبود همان پشتیبان.
+ * این‌طوری می‌شود TURNِ کلادفلر را بی‌دردسر گذاشت.
+ */
+function envIceServers(): RTCIceServer[] {
+  const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {}) as Record<
+    string,
+    string | undefined
+  >
+  const url = String(env.VITE_TURN_URL ?? '').trim()
+  if (!url) return []
+  const urls = url
+    .split(',')
+    .map((one) => one.trim())
+    .filter(Boolean)
+  if (urls.length === 0) return []
+  const username = String(env.VITE_TURN_USER ?? '').trim()
+  const credential = String(env.VITE_TURN_PASS ?? '').trim()
+  return [username && credential ? { urls, username, credential } : { urls }]
+}
+
+let icePromise: Promise<RTCIceServer[]> | null = null
+
+function loadIceServers(): Promise<RTCIceServer[]> {
+  if (icePromise) return icePromise
+  icePromise = (async () => {
+    const fromEnv = envIceServers()
+    if (fromEnv.length > 0) {
+      console.log('[voice] ICE از متغیرهای محیطی', fromEnv.length)
+      return [...fromEnv, ...FALLBACK_ICE.filter((one) => one.urls !== undefined)]
+    }
+    try {
+      const response = await fetch('/api/ice', { cache: 'no-store', credentials: 'same-origin' })
+      if (response.ok) {
+        const body = (await response.json()) as { iceServers?: RTCIceServer[] }
+        if (Array.isArray(body.iceServers) && body.iceServers.length > 0) {
+          console.log('[voice] ICE از سرور', body.iceServers.length)
+          return [
+            ...body.iceServers,
+            ...FALLBACK_ICE.filter((one) => String(one.urls).includes('stun')),
+          ]
+        }
+      }
+    } catch {
+      console.warn('[voice] /api/ice جواب نداد؛ از پشتیبان استفاده می‌شود.')
+    }
+    console.log('[voice] ICE از پشتیبان (شاملِ TURNِ عمومی)')
+    return FALLBACK_ICE
+  })()
+  return icePromise
+}
 
 /** سقفِ بیت‌ریتِ هر رشتهٔ صدا: سبک برای اینترنتِ ضعیف. */
 const MAX_BITRATE = 24_000
@@ -21,12 +80,27 @@ const SPEAK_HOLD_MS = 380
 
 export type PeerStatus = 'connecting' | 'live' | 'failed'
 
+/** گزارشِ کوتاهِ هر اتصال، برای پنلِ «مشکل صدا؟». */
+export interface VoiceDiag {
+  id: string
+  name: string
+  mic: boolean
+  connection: RTCPeerConnectionState | 'closed'
+  ice: RTCIceConnectionState | 'closed'
+  /** نوعِ مسیر: host / srflx / relay / نامعلوم */
+  path: string
+  speaking: boolean
+  error: string
+}
+
 export interface PeerVoice {
   id: string
   name: string
   status: PeerStatus
   speaking: boolean
   level: number
+  path: string
+  error: string
   retry: () => void
 }
 
@@ -61,6 +135,14 @@ export interface VoiceApi {
   askUnmute: () => void
   setGhost: (on: boolean) => void
   giveTurn: (playerId: string | null) => void
+  /** مرورگر پخشِ خودکار را نپذیرفت؛ با یک ضربه روشن می‌شود */
+  needsPlayback: boolean
+  /** با ضربهٔ کاربر، پخشِ صدا را دوباره امتحان می‌کند */
+  enablePlayback: () => void
+  /** گزارشِ هر بازیکن برای پنلِ عیب‌یابی */
+  diagnostics: VoiceDiag[]
+  /** آخرین خطای صدا، برای نشان دادن در پنل */
+  lastError: string
 }
 
 interface Entry {
@@ -75,9 +157,42 @@ interface Entry {
   pendingIce: RTCIceCandidateInit[]
   remoteSet: boolean
   restartTimer: number
+  /** مسیرِ انتخاب‌شده: host / srflx / relay */
+  path: string
+  /** آخرین خطای همین اتصال */
+  error: string
+  /** آیا یک بار restartIce زده‌ایم */
+  iceRestarted: boolean
 }
 
 const noop = () => undefined
+
+/** نوعِ مسیرِ واقعیِ صدا را از آمارِ مرورگر می‌خواند. */
+async function readPath(pc: RTCPeerConnection): Promise<string> {
+  try {
+    const stats = await pc.getStats()
+    let pairId = ''
+    stats.forEach((report) => {
+      if (report.type === 'candidate-pair' && (report.selected || report.nominated) && report.state === 'succeeded') {
+        pairId = report.localCandidateId ?? ''
+      }
+    })
+    let path = ''
+    if (pairId) {
+      stats.forEach((report) => {
+        if (report.type === 'local-candidate' && report.id === pairId) path = report.candidateType ?? ''
+      })
+    }
+    if (!path) {
+      stats.forEach((report) => {
+        if (report.type === 'local-candidate' && !path) path = report.candidateType ?? ''
+      })
+    }
+    return path || 'نامعلوم'
+  } catch {
+    return 'نامعلوم'
+  }
+}
 
 export function useVoice(state: GameState | null, toast: (message: string) => void): VoiceApi {
   const selfId = state?.you.id ?? null
@@ -114,7 +229,14 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
   const [deaf, setDeaf] = useState(false)
   const [silent, setSilent] = useState(false)
   const [speaking, setSpeaking] = useState(false)
-  const [peerRows, setPeerRows] = useState<{ id: string; status: PeerStatus; speaking: boolean; level: number }[]>([])
+  const [peerRows, setPeerRows] = useState<
+    { id: string; status: PeerStatus; speaking: boolean; level: number; path: string; error: string }[]
+  >([])
+  // مرورگر پخشِ خودکار را نپذیرفت؟ با یک ضربه روشن می‌شود.
+  const [needsPlayback, setNeedsPlayback] = useState(false)
+  const [lastError, setLastError] = useState('')
+  const [iceReady, setIceReady] = useState(false)
+  const iceConfig = useRef<RTCIceServer[]>(FALLBACK_ICE)
 
   const entries = useRef(new Map<string, Entry>())
   const micStream = useRef<MediaStream | null>(null)
@@ -189,9 +311,29 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
               : 'connecting',
         speaking: entry.speakingUntil > Date.now(),
         level: Math.round(entry.level * 100) / 100,
+        path: entry.path,
+        error: entry.error,
       })),
     )
   }, [])
+
+  const playRemote = useCallback(
+    async (entry: Entry) => {
+      entry.audio.muted = muted.current.deaf || muted.current.silent
+      try {
+        await entry.audio.play()
+        setNeedsPlayback(false)
+        entry.error = ''
+      } catch (error) {
+        const name = (error as { name?: string } | null)?.name ?? 'play-failed'
+        entry.error = `پخش نشد (${name})`
+        setLastError(`پخشِ صدا با خطای ${name} رد شد. برای شنیدن، یک بار روی صفحه بزن.`)
+        setNeedsPlayback(true)
+        console.warn('[voice] play() رد شد:', name)
+      }
+    },
+    [],
+  )
 
   const attachRemote = useCallback(
     (entry: Entry, stream: MediaStream) => {
@@ -208,20 +350,44 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
       } catch {
         /* تحلیلِ حجم صدا اختیاری است */
       }
-      void entry.audio.play().catch(() => undefined)
+      console.log('[voice] رشتهٔ صدای طرفِ مقابل رسید')
+      void playRemote(entry)
     },
-    [],
+    [playRemote],
   )
+
+  /** با یک ضربهٔ کاربر، پخش را دوباره امتحان می‌کند (قانونِ پخشِ خودکار). */
+  const enablePlayback = useCallback(() => {
+    void audioContext().resume().catch(noop)
+    for (const entry of entries.current.values()) void playRemote(entry)
+    setNeedsPlayback(false)
+  }, [playRemote])
+
+  // ICE را یک بار از سرور می‌خوانیم؛ اتصال‌ها بعد از آن ساخته می‌شوند.
+  useEffect(() => {
+    let alive = true
+    void loadIceServers().then((servers) => {
+      if (!alive) return
+      iceConfig.current = servers
+      setIceReady(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const ensurePeer = useCallback(
     (id: string) => {
       const existing = entries.current.get(id)
       if (existing) return existing
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, bundlePolicy: 'max-bundle' })
+      const pc = new RTCPeerConnection({ iceServers: iceConfig.current, bundlePolicy: 'max-bundle' })
+      console.log('[voice] اتصالِ تازه به', names.current.get(id) ?? id)
       const audio = new Audio()
       audio.autoplay = true
+      audio.muted = false
       audio.setAttribute('playsinline', 'true')
+      audio.setAttribute('autoplay', 'true')
       const entry: Entry = {
         pc,
         audio,
@@ -234,6 +400,9 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
         pendingIce: [],
         remoteSet: false,
         restartTimer: 0,
+        path: '',
+        error: '',
+        iceRestarted: false,
       }
 
       const track = quietTrack().getAudioTracks()[0]
@@ -259,12 +428,41 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
         attachRemote(entry, stream)
         refreshRows()
       }
+      // وضعیتِ یخ و نوعِ مسیر، برای پنلِ عیب‌یابی.
+      pc.oniceconnectionstatechange = () => {
+        console.log('[voice] ice =', pc.iceConnectionState)
+        refreshRows()
+      }
+      // اگر کاندیدی خطا داد، همان را نگه می‌داریم تا در پنل دیده شود.
+      pc.onicecandidateerror = (event) => {
+        const text = String((event as { errorText?: string }).errorText ?? '')
+        if (!text) return
+        entry.error = text
+        setLastError(`خطای ICE: ${text}`)
+        console.warn('[voice] ICE error:', text, (event as { url?: string }).url ?? '')
+      }
+
       pc.onconnectionstatechange = () => {
         const status = pc.connectionState
         refreshRows()
         if (status === 'connected') {
           entry.warned = false
+          entry.error = ''
+          void readPath(pc).then((path) => {
+            entry.path = path
+            console.log('[voice] مسیرِ صدا:', path)
+            refreshRows()
+          })
           return
+        }
+        if (status === 'failed' && !entry.iceRestarted) {
+          entry.iceRestarted = true
+          console.warn('[voice] اتصال شکست؛ یک بار restartIce')
+          try {
+            pc.restartIce()
+          } catch {
+            /* مرورگرهای قدیمی این را ندارند */
+          }
         }
         if (status !== 'failed' && status !== 'disconnected') return
         if (status === 'failed') fail(id, entry)
@@ -386,7 +584,7 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
 
   // هر بازیکنِ تازه یک اتصال می‌گیرد؛ رفتنش اتصال را می‌بندد.
   useEffect(() => {
-    if (!selfId) return undefined
+    if (!selfId || !iceReady) return undefined
     for (const player of others) {
       names.current.set(player.id, player.name)
       ensurePeer(player.id)
@@ -396,7 +594,7 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
     }
     refreshRows()
     return undefined
-  }, [closePeer, ensurePeer, others, othersKey, refreshRows, selfId])
+  }, [closePeer, ensurePeer, iceReady, others, othersKey, refreshRows, selfId])
 
   // --------------------------------------------------- حجمِ صدا («حرف می‌زند»)
 
@@ -711,10 +909,31 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
           status: row?.status ?? 'connecting',
           speaking: row?.speaking ?? false,
           level: row?.level ?? 0,
+          path: row?.path ?? '',
+          error: row?.error ?? '',
           retry: () => retry(player.id),
         }
       }),
     [others, peerRows, retry],
+  )
+
+  const diagnostics = useMemo<VoiceDiag[]>(
+    () =>
+      others.map((player) => {
+        const entry = entries.current.get(player.id)
+        return {
+          id: player.id,
+          name: player.name,
+          mic: Boolean(player.voice?.mic),
+          connection: entry ? entry.pc.connectionState : 'closed',
+          ice: entry ? entry.pc.iceConnectionState : 'closed',
+          path: entry?.path ?? '',
+          speaking: entry ? entry.speakingUntil > Date.now() : false,
+          error: entry?.error ?? '',
+        }
+      }),
+    // peerRows عوض شود یعنی وضعیتِ اتصال‌ها هم عوض شده.
+    [others, peerRows],
   )
 
   // وقتی بازیکن از بازی بیرون می‌آید یا تب بسته می‌شود، دستگاه آزاد شود.
@@ -756,5 +975,9 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
     askUnmute,
     setGhost,
     giveTurn,
+    needsPlayback,
+    enablePlayback,
+    diagnostics,
+    lastError,
   }
 }
