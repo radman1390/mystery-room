@@ -39,6 +39,16 @@ const health = await fetch(`${BASE}/api/health`)
 assert.equal(health.status, 200, 'healthz')
 log('سرور پاسخ می‌دهد')
 
+// سرورهای ICE: باید حداقل STUN و TURN داشته باشد، وگرنه از دو شبکه صدایی نمی‌آید.
+const ice = await (await fetch(`${BASE}/api/ice`)).json()
+assert.equal(ice.ok, true, 'api/ice جواب می‌دهد')
+assert.ok(Array.isArray(ice.iceServers) && ice.iceServers.length >= 2, 'آی‌سی‌ای حداقل دو مدخل دارد')
+assert.ok(
+  ice.iceServers.some((one) => String(one.urls).includes('turn:')),
+  'TURN در فهرستِ ICE هست',
+)
+log('مسیر /api/ice سرورهای STUN و TURN را برمی‌گرداند')
+
 const wrongCode = await rpc('room:join', { code: 'ZZZZ', name: 'کسی' })
 assert.equal(wrongCode.ok, false)
 assert.match(wrongCode.error, /پیدا نشد/, 'خطای کدِ اشتباه فارسی است')
@@ -261,6 +271,21 @@ assert.equal(resumed.ok, true, resumed.error)
 assert.equal(resumed.state.phase, 'reveal', 'پس از رفرش همان وضعیت برمی‌گردد')
 assert.equal(resumed.state.you.card.length, 3, 'کارتِ شخصی هم برمی‌گردد')
 log('رفرش/بازگشتِ اتصال: همان صندلی و همان کارت')
+
+// خروج از اتاق: بعد از «خروج»، برگشتِ خودکار به همان اتاق نباید ممکن باشد.
+const leaver = await rpc(
+  'room:create',
+  { name: 'خروجی', targetPlayers: 2 },
+  undefined,
+  { guestId: `leave-${Date.now()}` },
+)
+assert.equal(leaver.ok, true, leaver.error)
+const leaverSession = { code: leaver.code, playerId: leaver.playerId }
+const left = await rpc('room:leave', undefined, leaverSession)
+assert.equal(left.ok, true, left.error)
+const backAgain = await rpc('room:resume', undefined, leaverSession)
+assert.equal(backAgain.ok, false, 'بعد از خروج، بازگشتِ خودکار نیست')
+log('خروج از اتاق: صندلی بسته می‌شود و برگشتِ خودکار رد می‌شود')
 
 const stale = await fetchState({ code: host.code, playerId: 'ghost' })
 assert.equal(stale.status, 404, 'نشستِ ناشناس ۴۰۴ می‌گیرد')
