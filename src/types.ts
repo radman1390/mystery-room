@@ -185,6 +185,8 @@ export interface Ballot {
   culpritOk: boolean
   misleaderOk: boolean
   score: number
+  /** امتیازِ هفتگیِ پرونده — فقط سرور آن را حساب می‌کند */
+  points: number
   cardTitles: string[]
 }
 
@@ -204,7 +206,15 @@ export interface GameState {
   hostId: string
   targetPlayers: number
   case: CaseInfo
-  you: { id: string; name: string; isHost: boolean; ready: boolean; card: Fragment[] }
+  you: {
+    id: string
+    name: string
+    isHost: boolean
+    ready: boolean
+    /** این بازیکن با حسابِ کاربری وارد شده است */
+    account: boolean
+    card: Fragment[]
+  }
   players: PlayerInfo[]
   messages: ChatMessage[]
   choice: {
