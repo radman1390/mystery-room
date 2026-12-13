@@ -4,7 +4,7 @@ import type { VoiceApi } from '../lib/voice'
 import { fa, initials } from '../lib/fa'
 import { emitAck } from '../lib/socket'
 import RoomAudio from './RoomAudio'
-import VoiceControls, { VoiceBadge, VoicePeers } from './VoiceControls'
+import VoiceControls, { HostVoiceBar, VoiceBadge, VoiceBanners, VoicePeers } from './VoiceControls'
 
 interface Props {
   state: GameState
@@ -14,6 +14,8 @@ interface Props {
   audioBlocked: boolean
   onResumeAudio: () => void
   voice: VoiceApi
+  streamer: boolean
+  onToggleStreamer: () => void
 }
 
 export default function Lobby({
@@ -24,6 +26,8 @@ export default function Lobby({
   audioBlocked,
   onResumeAudio,
   voice,
+  streamer,
+  onToggleStreamer,
 }: Props) {
   const [copied, setCopied] = useState(false)
   const isHost = state.you.isHost
@@ -47,6 +51,7 @@ export default function Lobby({
 
   return (
     <main className="lobby">
+      <VoiceBanners state={state} voice={voice} />
       <div className="lobby-grid">
         <section className="panel case-file">
           <span className="kicker">پروندهٔ امشب</span>
@@ -93,6 +98,16 @@ export default function Lobby({
               <button type="button" className="chip-btn" onClick={onOpenGuide}>
                 راهنما
               </button>
+              <button
+                type="button"
+                className={`streamer-btn ${streamer ? 'is-on' : ''}`}
+                aria-pressed={streamer}
+                onClick={onToggleStreamer}
+                title="برای پخشِ زنده: اسم‌ها و آواتارها پنهان می‌شوند"
+              >
+                <span aria-hidden="true">{streamer ? '◉' : '◎'}</span>
+                <em>{streamer ? 'استریمر روشن' : 'استریمر'}</em>
+              </button>
             </div>
             <button
               type="button"
@@ -130,7 +145,16 @@ export default function Lobby({
                     {player.id === state.you.id && <em> (تو)</em>}
                   </span>
                   <VoiceBadge
-                    voice={player.id === state.you.id ? { mic: voice.mic, deaf: voice.deaf, silent: voice.silent } : player.voice}
+                    voice={
+                      player.id === state.you.id
+                        ? {
+                            ...player.voice,
+                            mic: voice.mic,
+                            deaf: voice.deaf,
+                            silent: voice.silent,
+                          }
+                        : player.voice
+                    }
                     speaking={player.id === state.you.id ? voice.speaking : voice.peers.find((p) => p.id === player.id)?.speaking}
                     compact
                   />
@@ -193,6 +217,7 @@ export default function Lobby({
             )}
 
             <div className="voice-lobby">
+              <HostVoiceBar state={state} voice={voice} />
               <VoiceControls voice={voice} variant="panel" />
               <p className="voice-hint">
                 میکروفون پیش‌فرض خاموش است. با روشن کردنش، مرورگر اجازهٔ میکروفون می‌خواهد.
