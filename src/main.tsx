@@ -1,9 +1,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
+import '@fontsource/vazirmatn/400.css'
+import '@fontsource/vazirmatn/600.css'
+import '@fontsource/vazirmatn/800.css'
 import './styles.css'
 import './detective.css'
 import './voice.css'
+import App from './App'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
