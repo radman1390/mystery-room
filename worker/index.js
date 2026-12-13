@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { CASE } from '../server/case.js'
-import { cleanGuestId, createAccountApi, creditCase, guestGuard } from '../server/accounts.js'
+import { SESSION_TTL_MS, cleanGuestId, createAccountApi, creditCase, guestGuard } from '../server/accounts.js'
 import {
   AUDIO_VOICES,
   MAX_PLAYERS,
@@ -136,7 +136,8 @@ function ensureAccountSchema(env) {
         'CREATE TABLE IF NOT EXISTS scores (owner TEXT NOT NULL, week TEXT NOT NULL, name TEXT NOT NULL DEFAULT \'\', points INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, week));\n' +
         'CREATE TABLE IF NOT EXISTS totals (owner TEXT PRIMARY KEY, cases INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT \'\');\n' +
         'CREATE TABLE IF NOT EXISTS weeks (week TEXT PRIMARY KEY, snapshot TEXT NOT NULL, archived_at INTEGER NOT NULL);\n' +
-        'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);',
+        'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n' +
+        'CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL);',
           )
       .then(() => true)
       .catch(async (error) => {
@@ -148,6 +149,7 @@ function ensureAccountSchema(env) {
           "CREATE TABLE IF NOT EXISTS totals (owner TEXT PRIMARY KEY, cases INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '')",
           'CREATE TABLE IF NOT EXISTS weeks (week TEXT PRIMARY KEY, snapshot TEXT NOT NULL, archived_at INTEGER NOT NULL)',
           'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)',
         ]
         for (const sql of statements) {
           await env.DB.prepare(sql).run()
@@ -182,18 +184,46 @@ function d1Store(env) {
         .run()
       return account
     },
-    async createSession(token, userId) {
+    async createSession(token, userId, at) {
       await env.DB.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)')
-        .bind(String(token), String(userId), Date.now())
+        .bind(String(token), String(userId), Number(at) || Date.now())
         .run()
     },
     async sessionUser(token) {
+      const fresh = Date.now() - SESSION_TTL_MS
       const row = await env.DB.prepare(
-        'SELECT a.id, a.email, a.name, a.pass FROM sessions s JOIN accounts a ON a.id = s.user_id WHERE s.token = ?',
+        'SELECT a.id, a.email, a.name, a.pass FROM sessions s JOIN accounts a ON a.id = s.user_id ' +
+          'WHERE s.token = ? AND s.created_at > ?',
       )
-        .bind(String(token))
+        .bind(String(token), fresh)
         .first()
-      return row ?? null
+      if (!row) {
+        // نشستِ منقضی همین‌جا دور ریخته می‌شود.
+        await env.DB.prepare('DELETE FROM sessions WHERE token = ? AND created_at <= ?')
+          .bind(String(token), fresh)
+          .run()
+          .catch(() => {})
+        return null
+      }
+      return row
+    },
+    async bumpAttempt(key, windowMs) {
+      const now = Date.now()
+      const row = await env.DB.prepare('SELECT count, reset_at FROM attempts WHERE key = ?')
+        .bind(String(key))
+        .first()
+      if (!row || Number(row.reset_at) <= now) {
+        await env.DB.prepare(
+          'INSERT INTO attempts (key, count, reset_at) VALUES (?, 1, ?) ' +
+            'ON CONFLICT(key) DO UPDATE SET count = 1, reset_at = excluded.reset_at',
+        )
+          .bind(String(key), now + (Number(windowMs) || 0))
+          .run()
+        return 1
+      }
+      const next = Number(row.count) + 1
+      await env.DB.prepare('UPDATE attempts SET count = ? WHERE key = ?').bind(next, String(key)).run()
+      return next
     },
     async deleteSession(token) {
       await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(String(token)).run()
@@ -493,6 +523,11 @@ async function handleApi(request, env, url) {
   if (url.pathname === '/api/health') {
     return json({ ok: true, live: Boolean(env.REALTIME), testClock: env.TEST_CLOCK === '1' })
   }
+  // سرورهای ICE برای صدای زنده. با TURN_URL/TURN_USER/TURN_PASS عوض می‌شود؛
+  // بدونِ کلید، همان TURNِ عمومی به کار می‌رود.
+  if (url.pathname === '/api/ice') {
+    return json({ ok: true, iceServers: iceServersOf(env) }, 200)
+  }
   if (url.pathname === '/api/realtime/ticket') return handleTicket(request, env)
   // ورود با گوگل آماده است ولی بدونِ کلیدِ OAuth روشن نمی‌شود.
   if (url.pathname === '/api/auth/google') {
@@ -552,7 +587,8 @@ async function handleApi(request, env, url) {
     } catch {
       return json({ ok: false, error: 'payload' }, 400)
     }
-    return json(await handleRpc(env, body))
+    const ip = request.headers.get('CF-Connecting-IP') || ''
+    return json(await handleRpc(env, body, ip))
   }
   return json({ ok: false, error: 'not found' }, 404)
 }
@@ -594,7 +630,31 @@ async function handleTicket(request, env) {
   }
 }
 
-async function handleRpc(env, body) {
+/** فهرستِ ICE: اول کلیدهای محیطی، بعد TURNِ عمومی Open Relay. */
+function iceServersOf(env) {
+  const servers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
+  const url = String(env.TURN_URL ?? '').trim()
+  if (url) {
+    const urls = url
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean)
+    const username = String(env.TURN_USER ?? '').trim()
+    const credential = String(env.TURN_PASS ?? '').trim()
+    if (urls.length > 0) {
+      servers.unshift(username && credential ? { urls, username, credential } : { urls })
+      return servers
+    }
+  }
+  servers.push({
+    urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443'],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  })
+  return servers
+}
+
+async function handleRpc(env, body, ip = '') {
   const event = String(body?.event ?? '')
   const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {}
   const session = body?.session && typeof body.session === 'object' ? body.session : {}
@@ -608,8 +668,8 @@ async function handleRpc(env, body) {
   const store = d1Store(env)
   const accounts = createAccountApi(store, { googleReady: Boolean(env.GOOGLE_CLIENT_ID) })
 
-  if (event === 'auth:signup') return accounts.signup({ ...payload, guestId })
-  if (event === 'auth:login') return accounts.login(payload)
+  if (event === 'auth:signup') return accounts.signup({ ...payload, guestId, ip })
+  if (event === 'auth:login') return accounts.login({ ...payload, ip })
   if (event === 'auth:logout') return accounts.logout({ token })
   if (event === 'account:me') return accounts.me({ token, guestId })
   if (event === 'board:weekly') return accounts.board({ token, guestId })
