@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { GameState, VoiceSignal } from '../types'
+import type { GameState, VoiceReason, VoiceSignal } from '../types'
 import { emitAck, socket } from './socket'
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -40,6 +40,27 @@ export interface VoiceApi {
   toggleMic: () => void
   toggleDeaf: () => void
   toggleSilent: () => void
+  /** میزبان میکروفونِ من را بسته است */
+  hostMuted: boolean
+  hostMuteReason: string
+  /** درخواستِ سکوتِ باز برای من */
+  request: { reason: VoiceReason; at: number } | null
+  /** نوبتِ صدا با من است */
+  turn: boolean
+  /** میزبان همه را ساکت کرده است */
+  ghost: boolean
+  turnName: string
+  unmuteQueue: { playerId: string; name: string; at: number }[]
+  /** من درخواستِ باز کردن فرستاده‌ام و هنوز جوابی نگرفته‌ام */
+  askedUnmute: boolean
+  isHost: boolean
+  askQuiet: (to: string, reason: VoiceReason) => void
+  replyQuiet: (accept: boolean) => void
+  hostMute: (playerId: string, reason: VoiceReason) => void
+  hostUnmute: (playerId: string) => void
+  askUnmute: () => void
+  setGhost: (on: boolean) => void
+  giveTurn: (playerId: string | null) => void
 }
 
 interface Entry {
@@ -65,6 +86,24 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
     [state],
   )
   const othersKey = others.map((p) => p.id).join(',')
+
+  // کنترل‌های میزبان از وضعیتِ سرور می‌آید؛ صدا خودش جای دیگری می‌رود.
+  const me = useMemo(
+    () => (state ? state.players.find((p) => p.id === state.you.id) ?? null : null),
+    [state],
+  )
+  const control = state?.voiceControl
+  const isHost = Boolean(state?.you.isHost)
+  const hostMuted = Boolean(me?.voice.hostMuted)
+  const hostMuteReason = me?.voice.hostMuteReason ?? ''
+  const request = me?.voice.request ?? null
+  const turn = Boolean(me?.voice.turn)
+  const ghost = Boolean(control?.ghost)
+  const turnName = control?.turnName ?? ''
+  const unmuteQueue = control?.unmute ?? []
+  const askedUnmute = Boolean(me && unmuteQueue.some((one) => one.playerId === me.id))
+  // «قطعِ همه» میزبان را شامل نمی‌شود؛ او باید بتواند نوبت بدهد.
+  const lockedByHost = !isHost && (hostMuted || (ghost && !turn))
 
   const supported =
     typeof window !== 'undefined' &&
@@ -444,6 +483,14 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
   }, [])
 
   const startMic = useCallback(async () => {
+    if (hostMuted) {
+      say('میزبان میکروفونت را بسته است. از دکمهٔ «درخواستِ باز کردن» استفاده کن.')
+      return
+    }
+    if (ghost && !turn && !isHost) {
+      say('الان نوبتِ تو نیست. وقتی میزبان نوبت بدهد، میکروفون باز می‌شود.')
+      return
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -491,7 +538,7 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
       }
       void emitAck('voice:set', { mic: false })
     }
-  }, [say, stopMic])
+  }, [ghost, hostMuted, isHost, say, stopMic, turn])
 
   const toggleMic = useCallback(() => {
     if (!supported) {
@@ -531,6 +578,99 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
       return next
     })
   }, [applyVolume, mic, stopMic])
+
+  // میزبان ممکن است میکروفون را وسطِ حرف ببندد یا «قطعِ همه» بزند.
+  // در آن حالت صدای خودم را همان‌جا می‌بندم و یک بار توضیح می‌دهم.
+  const lastLock = useRef('')
+  useEffect(() => {
+    const lockKey = hostMuted ? `mute:${hostMuteReason}` : ghost && !turn && !isHost ? 'ghost' : ''
+    if (!lockKey) {
+      lastLock.current = ''
+      return
+    }
+    if (mic) {
+      setMic(false)
+      stopMic()
+      void emitAck('voice:set', { mic: false })
+    }
+    if (lastLock.current === lockKey) return
+    lastLock.current = lockKey
+    if (hostMuted) say('میزبان میکروفونت را بست. همچنان می‌شنوی و چت کار می‌کند.')
+    else say('میزبان همه را ساکت کرد. وقتی نوبت بدهد می‌توانی حرف بزنی.')
+  }, [ghost, hostMuteReason, hostMuted, isHost, mic, say, stopMic, turn])
+
+  // وقتی نوبت به من می‌رسد، یک بار خبر می‌دهم.
+  const lastTurn = useRef(false)
+  useEffect(() => {
+    if (turn && !lastTurn.current) say('نوبتِ توست. می‌توانی میکروفون را باز کنی.')
+    lastTurn.current = turn
+  }, [say, turn])
+
+  const askQuiet = useCallback(
+    (to: string, reason: VoiceReason) => {
+      void emitAck('voice:request', { to, reason }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+        else say('درخواستِ سکوت فرستاده شد.')
+      })
+    },
+    [say],
+  )
+
+  const replyQuiet = useCallback(
+    (accept: boolean) => {
+      void emitAck('voice:request:reply', { accept }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+        else if (accept) say('ساکت شدی. هر وقت خواستی دوباره باز کن.')
+      })
+    },
+    [say],
+  )
+
+  const hostMuteOne = useCallback(
+    (playerId: string, reason: VoiceReason) => {
+      void emitAck('voice:host:mute', { playerId, reason }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+        else say('میکروفونِ این بازیکن بسته شد. او می‌شنود و چت می‌کند.')
+      })
+    },
+    [say],
+  )
+
+  const hostUnmuteOne = useCallback(
+    (playerId: string) => {
+      void emitAck('voice:host:unmute', { playerId }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+        else say('صدا باز شد.')
+      })
+    },
+    [say],
+  )
+
+  const askUnmute = useCallback(() => {
+    void emitAck('voice:unmute:ask').then((res) => {
+      if (!res.ok && res.error) say(res.error)
+      else say('درخواستت رفت. میزبان می‌بیند.')
+    })
+  }, [say])
+
+  const setGhost = useCallback(
+    (on: boolean) => {
+      void emitAck('voice:ghost', { on }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+        else say(on ? 'همه ساکت شدند. حالا نوبت بده.' : 'قطعِ همه برداشته شد.')
+      })
+    },
+    [say],
+  )
+
+  const giveTurn = useCallback(
+    (playerId: string | null) => {
+      void emitAck('voice:turn', { playerId }).then((res) => {
+        if (!res.ok && res.error) say(res.error)
+      })
+    },
+    [say],
+  )
 
   // راه‌اندازیِ دوبارهٔ یک اتصال: سازندهٔ پیشنهاد دوباره پیشنهاد می‌دهد و
   // طرفِ دیگر فقط اتصالِ قبلی را کنار می‌گذارد تا پیشنهادِ تازه را بگیرد.
@@ -600,5 +740,21 @@ export function useVoice(state: GameState | null, toast: (message: string) => vo
     toggleMic,
     toggleDeaf,
     toggleSilent,
+    hostMuted,
+    hostMuteReason,
+    request,
+    turn,
+    ghost,
+    turnName,
+    unmuteQueue,
+    askedUnmute,
+    isHost,
+    askQuiet,
+    replyQuiet,
+    hostMute: hostMuteOne,
+    hostUnmute: hostUnmuteOne,
+    askUnmute,
+    setGhost,
+    giveTurn,
   }
 }
