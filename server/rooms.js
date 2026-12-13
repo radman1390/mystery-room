@@ -13,7 +13,10 @@ import {
   cleanBoard,
   cleanName,
   cleanVoice,
+  cleanReason,
   createVoice,
+  maySpeak,
+  voiceControlOf,
   audioDuration,
   audioClock,
   createRoom,
@@ -249,7 +252,128 @@ export function attachGame(io) {
 
     socket.on('voice:set', ({ mic, deaf, silent } = {}, ack) => {
       withRoom((room, player) => {
+        // میزبان ممکن است میکروفونِ این بازیکن را بسته باشد یا نوبتِ کسی دیگر باشد.
+        if (mic === true && !maySpeak(room, player)) {
+          return ack?.(publicError('الان نوبتِ تو نیست یا میزبان میکروفونت را بسته است.'))
+        }
         player.voice = cleanVoice({ mic, deaf, silent }, player.voice)
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // ---------------------------------------------------- کنترلِ صدای میزبان
+
+    // درخواستِ سکوت: برای همه یا یک نفر، با یک دلیلِ کوتاه و محترمانه.
+    socket.on('voice:request', ({ to, reason } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) {
+          return ack?.(publicError('درخواستِ سکوت فقط دستِ میزبان است.'))
+        }
+        const control = voiceControlOf(room)
+        const key = cleanReason(reason)
+        const target = String(to ?? 'all')
+        const now = Date.now()
+        if (target === 'all') {
+          for (const one of room.players) {
+            if (one.id === room.hostId) continue
+            if (one.voice?.silent) continue
+            control.requests[one.id] = { reason: key, at: now }
+          }
+        } else {
+          const one = findPlayer(room, target)
+          if (!one || one.id === room.hostId) return ack?.(publicError('بازیکن پیدا نشد.'))
+          control.requests[one.id] = { reason: key, at: now }
+        }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // جوابِ بازیکن: «باشه، ساکت شدم» یا «بعداً».
+    socket.on('voice:request:reply', ({ accept } = {}, ack) => {
+      withRoom((room, player) => {
+        const control = voiceControlOf(room)
+        if (!control.requests[player.id]) return ack?.(publicError('درخواستی برای تو نیست.'))
+        delete control.requests[player.id]
+        if (accept === true) {
+          player.voice = cleanVoice({ mic: false }, player.voice)
+        }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // قطعِ صدای یک نفر با دلیل: فقط میزبان. بازیکن همچنان می‌شنود و چت می‌کند.
+    socket.on('voice:host:mute', ({ playerId, reason } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) return ack?.(publicError('قطعِ صدا فقط دستِ میزبان است.'))
+        const one = findPlayer(room, String(playerId ?? ''))
+        if (!one || one.id === room.hostId) return ack?.(publicError('بازیکن پیدا نشد.'))
+        player.voice = cleanVoice({ mic: false }, player.voice)
+        one.voice = cleanVoice(
+          { mic: false, hostMuted: true, hostMuteReason: cleanReason(reason) },
+          one.voice,
+        )
+        voiceControlOf(room).muteReason = cleanReason(reason)
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('voice:host:unmute', ({ playerId } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) return ack?.(publicError('باز کردنِ صدا فقط دستِ میزبان است.'))
+        const one = findPlayer(room, String(playerId ?? ''))
+        if (!one) return ack?.(publicError('بازیکن پیدا نشد.'))
+        one.voice = cleanVoice({ hostMuted: false, hostMuteReason: '' }, one.voice)
+        delete voiceControlOf(room).unmute[one.id]
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // بازیکنِ قطع‌شده می‌تواند از میزبان بخواهد میکروفونش را باز کند.
+    socket.on('voice:unmute:ask', (_payload, ack) => {
+      withRoom((room, player) => {
+        const control = voiceControlOf(room)
+        if (!player.voice?.hostMuted) return ack?.(publicError('میکروفونِ تو بسته نیست.'))
+        control.unmute[player.id] = { playerId: player.id, name: player.name, at: Date.now() }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    // «قطعِ همه» و بعد نوبت‌دادنِ یکی‌یکی.
+    socket.on('voice:ghost', ({ on } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) return ack?.(publicError('قطعِ همه فقط دستِ میزبان است.'))
+        const control = voiceControlOf(room)
+        control.ghost = on === true
+        if (control.ghost) {
+          control.turnId = null
+          for (const one of room.players) {
+            if (one.id === room.hostId) continue
+            one.voice = cleanVoice({ mic: false }, one.voice)
+          }
+        }
+        emitState(io, room)
+        ack?.({ ok: true })
+      })
+    })
+
+    socket.on('voice:turn', ({ playerId } = {}, ack) => {
+      withRoom((room, player) => {
+        if (player.id !== room.hostId) return ack?.(publicError('نوبت‌دادن فقط دستِ میزبان است.'))
+        const control = voiceControlOf(room)
+        if (playerId === null || playerId === undefined) {
+          control.turnId = null
+        } else {
+          const one = findPlayer(room, String(playerId))
+          if (!one) return ack?.(publicError('بازیکن پیدا نشد.'))
+          control.ghost = true
+          control.turnId = one.id
+        }
         emitState(io, room)
         ack?.({ ok: true })
       })
