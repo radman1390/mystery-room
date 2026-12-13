@@ -91,8 +91,15 @@ export function VoiceBadge({
 export default function VoiceControls({ voice, variant = 'header' }: { voice: VoiceApi; variant?: 'header' | 'panel' }) {
   const { mic, deaf, silent, speaking, supported } = voice
   const off = !supported
+  const [diagOpen, setDiagOpen] = useState(false)
   return (
     <div className={`voice-dock ${variant === 'panel' ? 'is-panel' : ''} ${speaking ? 'is-speaking' : ''}`} role="group" aria-label="صدای زندهٔ بازیکن‌ها">
+      {voice.needsPlayback && (
+        <button type="button" className="voice-btn is-hint" onClick={voice.enablePlayback} title="مرورگر تا یک لمس، صدا را پخش نمی‌کند">
+          <span aria-hidden="true">🔔</span>
+          <em>شنیدن را روشن کن</em>
+        </button>
+      )}
       <button
         type="button"
         className={`voice-btn ${mic ? 'is-on' : ''}`}
@@ -140,7 +147,67 @@ export default function VoiceControls({ voice, variant = 'header' }: { voice: Vo
                   ? 'آماده'
                   : 'بی‌صدا'}
       </span>
+      <button
+        type="button"
+        className="voice-btn is-diag"
+        aria-expanded={diagOpen}
+        onClick={() => setDiagOpen((value) => !value)}
+        title="وضعیتِ اتصالِ صدا"
+      >
+        <span aria-hidden="true">🩺</span>
+        <em>مشکل صدا؟</em>
+      </button>
+
+      {diagOpen && <VoiceDiag voice={voice} onClose={() => setDiagOpen(false)} />}
     </div>
+  )
+}
+
+/** پنلِ کوچکِ عیب‌یابی: مسیرِ صدا و وضعیتِ هر بازیکن. */
+export function VoiceDiag({ voice, onClose }: { voice: VoiceApi; onClose: () => void }) {
+  const rows = voice.diagnostics
+  const noRelay = rows.length > 0 && rows.every((row) => row.path && row.path !== 'relay')
+  const anyFailed = rows.some((row) => row.connection === 'failed' || row.ice === 'failed')
+  return (
+    <section className="voice-diag" role="dialog" aria-label="وضعیتِ صدا">
+      <header>
+        <strong>وضعیتِ صدا</strong>
+        <button type="button" className="voice-peer-retry" onClick={onClose}>
+          بستن
+        </button>
+      </header>
+      <p className="voice-diag-line">
+        میکروفونِ من: <b>{voice.mic ? 'باز' : 'بسته'}</b>
+        {voice.hostMuted ? ' · بسته‌شده از میزبان' : ''}
+        {voice.silent ? ' · صدا قطع است' : ''}
+      </p>
+      {rows.length === 0 && <p className="voice-diag-line">هنوز بازیکنِ دیگری در اتاق نیست.</p>}
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>
+            <span className="voice-diag-name">{row.name}</span>
+            <span className="voice-diag-cell">میک: {row.mic ? 'باز' : 'بسته'}</span>
+            <span className="voice-diag-cell">اتصال: {row.connection}</span>
+            <span className="voice-diag-cell">ICE: {row.ice}</span>
+            <span className="voice-diag-cell">مسیر: {row.path || '—'}</span>
+            {row.error && <span className="voice-diag-err">{row.error}</span>}
+          </li>
+        ))}
+      </ul>
+      {voice.lastError && <p className="voice-diag-err">آخرین خطا: {voice.lastError}</p>}
+      {noRelay && (
+        <p className="voice-diag-err">
+          مسیرِ صدا از TURN (relay) نمی‌گذرد. اگر صدا نمی‌آید، یعنی شبکه اجازهٔ اتصالِ مستقیم نمی‌دهد و TURNِ عمومی
+          جواب نداده. یک بار «تلاشِ دوباره» را بزن؛ اگر باز هم نشد، شبکهٔ وای‌فای/دادهٔ موبایل را عوض کن.
+        </p>
+      )}
+      {anyFailed && (
+        <p className="voice-diag-err">
+          اتصال شکست. روی «تلاشِ دوباره» بزن. اگر باز هم شکست خورد، یکی از دو دستگاه پشتِ شبکهٔ سخت‌گیر است و به TURNِ
+          اختصاصی نیاز دارد.
+        </p>
+      )}
+    </section>
   )
 }
 
