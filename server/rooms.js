@@ -4,6 +4,14 @@
 // ---------------------------------------------------------------------------
 
 import { CASE } from './case.js'
+import { createMemoryStore } from './memoryStore.js'
+import {
+  cleanGuestId,
+  createAccountApi,
+  creditCase,
+  guestGuard,
+  weekKey,
+} from './accounts.js'
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -19,9 +27,12 @@ import {
   voiceControlOf,
   audioDuration,
   audioClock,
+  cleanWorkEvent,
   createRoom,
   findPlayer,
+  newPlayer,
   publicError,
+  recordWork,
   randomCode,
   reconcileHost,
   resetToLobby,
@@ -31,8 +42,24 @@ import {
 } from './game.js'
 
 const LOBBY_GRACE_MS = 30_000
+const TEST_MODE = process.env.MYSTERY_TEST === '1'
 
 const rooms = new Map()
+
+// حساب‌ها و امتیازها روی همین پروسه می‌مانند (سرورِ محلی و تست‌های Node).
+const store = createMemoryStore()
+const accounts = createAccountApi(store, { googleReady: Boolean(process.env.GOOGLE_CLIENT_ID) })
+
+async function identity(payload) {
+  const auth = payload?.auth ?? payload ?? {}
+  const token = String(auth?.token ?? '')
+  const account = token ? await store.sessionUser(token) : null
+  return {
+    userId: account?.id ?? null,
+    accountName: account?.name ?? '',
+    guestId: cleanGuestId(auth?.guestId),
+  }
+}
 
 function makeCode() {
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -90,12 +117,13 @@ export function attachGame(io) {
       return { room, player }
     }
 
-    socket.on('room:create', ({ name, targetPlayers } = {}, ack) => {
+    socket.on('room:create', async ({ name, targetPlayers, auth } = {}, ack) => {
       const nickname = cleanName(name)
       if (nickname.length < 2) {
         return ack?.(publicError('اسم باید دستِ‌کم دو حرف باشد.'))
       }
-      const room = createRoom({ code: makeCode(), name: nickname, targetPlayers })
+      const who = await identity({ auth })
+      const room = createRoom({ code: makeCode(), name: nickname, targetPlayers, ...who })
       const player = room.players[0]
       rooms.set(room.code, room)
       socket.join(room.code)
@@ -107,7 +135,7 @@ export function attachGame(io) {
       ack?.({ ok: true, code: room.code, playerId: player.id })
     })
 
-    socket.on('room:join', ({ code, name } = {}, ack) => {
+    socket.on('room:join', async ({ code, name, auth } = {}, ack) => {
       const room = rooms.get(String(code || '').toUpperCase().trim())
       if (!room) return ack?.(publicError('اتاقی با این کد پیدا نشد.'))
       const nickname = cleanName(name)
@@ -119,18 +147,8 @@ export function attachGame(io) {
       if (room.players.some((p) => p.name === nickname)) {
         return ack?.(publicError('این اسم در اتاق هست؛ یک اسم دیگر انتخاب کنید.'))
       }
-      const player = {
-        id: crypto.randomUUID(),
-        name: nickname,
-        socketId: socket.id,
-        isHost: false,
-        ready: false,
-        connected: true,
-        bundle: [],
-        voice: createVoice(),
-        joinedAt: Date.now(),
-        lastSeen: Date.now(),
-      }
+      const who = await identity({ auth })
+      const player = newPlayer({ name: nickname, socketId: socket.id, ...who })
       room.players.push(player)
       socket.join(room.code)
       socket.data.code = room.code
@@ -196,17 +214,71 @@ export function attachGame(io) {
     })
 
     socket.on('game:advance', (_payload, ack) => {
-      withRoom((room, player) => {
+      void (async () => {
+        const room = rooms.get(socket.data.code)
+        const player = room ? findPlayerBySocket(room, socket.id) : null
+        if (!room || !player) return ack?.(publicError('اتاق پیدا نشد.'))
         if (player.id !== room.hostId) {
           return ack?.(publicError('فقط میزبان می‌تواند مرحله را عوض کند.'))
         }
-        if (room.phase === 'lobby' && room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
-          return ack?.(publicError('برای شروع دستِ‌کم دو بازیکن لازم است.'))
+        if (room.phase === 'lobby') {
+          if (room.players.filter((p) => p.connected).length < MIN_PLAYERS) {
+            return ack?.(publicError('برای شروع دستِ‌کم دو بازیکن لازم است.'))
+          }
+          const blocked = await guestGuard(store, player)
+          if (blocked) return ack?.({ ok: false, error: blocked, reason: 'guest-limit' })
         }
         advance(room)
+        if (room.reveal) await creditCase(store, room, Date.now())
         emitState(io, room)
         ack?.({ ok: true })
+      })()
+    })
+
+    // کارِ واقعیِ داخلِ بازی: سرنخ دیده‌شده، هایلایت و یادداشت.
+    // سرور خودش می‌شمارد و بعداً امتیاز را حساب می‌کند.
+    socket.on('case:progress', (payload = {}, ack) => {
+      withRoom((room, player) => {
+        if (room.phase === 'lobby') return ack?.(publicError('امتیازِ پرونده وقتی بازی شروع شود حساب می‌شود.'))
+        const event = cleanWorkEvent(payload, player)
+        if (!event) return ack?.(publicError('این کار برای این پرونده ثبت نمی‌شود.'))
+        recordWork(player, event)
+        ack?.({ ok: true })
       })
+    })
+
+    // ------------------------------------------------ حساب و لیدربردِ هفتگی
+
+    socket.on('auth:signup', (payload = {}, ack) => {
+      void accounts.signup(payload).then((result) => ack?.(result))
+    })
+    socket.on('auth:login', (payload = {}, ack) => {
+      void accounts.login(payload).then((result) => ack?.(result))
+    })
+    socket.on('auth:logout', (payload = {}, ack) => {
+      void accounts.logout(payload).then((result) => ack?.(result))
+    })
+    socket.on('account:me', (payload = {}, ack) => {
+      void accounts.me(payload).then((result) => ack?.(result))
+    })
+    socket.on('board:weekly', (payload = {}, ack) => {
+      void accounts.board(payload).then((result) => ack?.(result))
+    })
+
+    // فقط برای تستِ محلی: جابه‌جاییِ ساعت و نوشتنِ امتیازِ ساختگی.
+    socket.on('test:clock', (payload = {}, ack) => {
+      if (!TEST_MODE) return ack?.(publicError('حالتِ تست خاموش است.'))
+      void accounts.setClock(payload).then((result) => ack?.(result))
+    })
+    socket.on('test:seed', (payload = {}, ack) => {
+      if (!TEST_MODE) return ack?.(publicError('حالتِ تست خاموش است.'))
+      void accounts.seedScore(payload).then((result) => ack?.(result))
+    })
+    socket.on('test:archived', ({ week } = {}, ack) => {
+      if (!TEST_MODE) return ack?.(publicError('حالتِ تست خاموش است.'))
+      void store
+        .archivedWeek(String(week || weekKey()))
+        .then((row) => ack?.({ ok: true, archived: row }))
     })
 
     socket.on('secret:ready', (_payload, ack) => {
