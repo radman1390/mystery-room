@@ -86,6 +86,8 @@ export interface RoomAudioState {
 }
 
 /** وضعیتِ صدای زندهٔ هر بازیکن — روی سرور نگه داشته می‌شود تا همه ببینند. */
+export type VoiceReason = 'echo' | 'room' | 'important'
+
 export interface PlayerVoice {
   /** میکروفون خودش باز است */
   mic: boolean
@@ -93,6 +95,24 @@ export interface PlayerVoice {
   deaf: boolean
   /** قطعِ کلِ صدا: نه می‌شنود، نه حرف می‌زند */
   silent: boolean
+  /** میزبان میکروفون را بسته است */
+  hostMuted: boolean
+  /** دلیلِ بسته شدن، به‌صورتِ کلید */
+  hostMuteReason: VoiceReason | ''
+  /** همین حالا اجازهٔ حرف زدن دارد */
+  canSpeak: boolean
+  /** نوبتِ صدا با این بازیکن است */
+  turn: boolean
+  /** درخواستِ سکوتِ باز از طرفِ میزبان */
+  request: { reason: VoiceReason; at: number } | null
+}
+
+/** کنترل‌های صدای میزبان — برای همه در وضعیت می‌آید. */
+export interface VoiceControlState {
+  ghost: boolean
+  turnId: string | null
+  turnName: string
+  unmute: { playerId: string; name: string; at: number }[]
 }
 
 export interface VoiceSignal {
@@ -195,6 +215,7 @@ export interface GameState {
   vote: { mine: { culprit: string; misleader: string } | null; votedCount: number }
   reveal: Reveal | null
   audio: RoomAudioState
+  voiceControl: VoiceControlState
   canAdvance: boolean
 }
 
