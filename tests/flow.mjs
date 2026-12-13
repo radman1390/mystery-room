@@ -199,6 +199,79 @@ async function main() {
   assert.equal(badTarget.ok, false, 'unknown voice target rejected')
   log('سیگنالینگِ صدا فقط برای عضوِ همان اتاق می‌رود')
 
+  // ------------------------------------ کنترلِ صدای میزبان: پنج موردِ مرحلهٔ ۳
+  const selfVoice = () => p2.state.players.find((p) => p.id === p2.state.you.id).voice
+
+  // ۱) درخواستِ سکوت با دلیل، برای همه
+  const askAll = await host.call('voice:request', { to: 'all', reason: 'echo' })
+  assert.equal(askAll.ok, true, askAll.error)
+  await p2.until((s) => {
+    const one = s.players.find((p) => p.id === p2.state.you.id)
+    return one?.voice.request?.reason === 'echo'
+  }, 'درخواستِ سکوت به بازیکن می‌رسد')
+  const notHostAsk = await p2.call('voice:request', { to: 'all', reason: 'room' })
+  assert.equal(notHostAsk.ok, false, 'غیرمیزبان درخواستِ سکوت نمی‌فرستد')
+  const accepted = await p2.call('voice:request:reply', { accept: true })
+  assert.equal(accepted.ok, true, accepted.error)
+  await host.until(
+    (s) => s.players.find((p) => p.id === p2.state.you.id)?.voice.request === null,
+    'جوابِ بازیکن درخواست را پاک می‌کند',
+  )
+  assert.equal(selfVoice().mic, false, '«ساکت شدم» میکروفون را می‌بندد')
+  log('درخواستِ سکوت با دلیل رسید و «باشه، ساکت شدم» کار کرد')
+
+  // ۲) قطعِ صدا با دلیل — فقط میزبان
+  const wrongMute = await p3.call('voice:host:mute', { playerId: p2.state.you.id, reason: 'echo' })
+  assert.equal(wrongMute.ok, false, 'غیرمیزبان قطعِ صدا نمی‌کند')
+  const mute = await host.call('voice:host:mute', { playerId: p2.state.you.id, reason: 'room' })
+  assert.equal(mute.ok, true, mute.error)
+  await p2.until((s) => {
+    const one = s.players.find((p) => p.id === p2.state.you.id)
+    return one?.voice.hostMuted === true && one.voice.hostMuteReason === 'room'
+  }, 'قطعِ میزبان به بازیکن می‌رسد')
+  const openWhileMuted = await p2.call('voice:set', { mic: true })
+  assert.equal(openWhileMuted.ok, false, 'بازیکنِ قطع‌شده میکروفون باز نمی‌کند')
+  assert.equal(selfVoice().deaf, false, 'بازیکنِ قطع‌شده همچنان می‌شنود')
+  const chatWhileMuted = await p2.call('chat:send', { text: 'من هنوز هستم و می‌نویسم.' })
+  assert.equal(chatWhileMuted.ok, true, 'بازیکنِ قطع‌شده چت می‌کند')
+  const askOpen = await p2.call('voice:unmute:ask')
+  assert.equal(askOpen.ok, true, askOpen.error)
+  await host.until(
+    (s) => s.voiceControl.unmute.some((one) => one.playerId === p2.state.you.id),
+    'درخواستِ باز کردن به میزبان می‌رسد',
+  )
+  const reopen = await host.call('voice:host:unmute', { playerId: p2.state.you.id })
+  assert.equal(reopen.ok, true, reopen.error)
+  await p2.until(
+    (s) => s.players.find((p) => p.id === p2.state.you.id)?.voice.hostMuted === false,
+    'باز کردنِ میزبان به بازیکن می‌رسد',
+  )
+  log('قطعِ صدا با دلیل: فقط میزبان، بازیکن می‌شنود و چت می‌کند و درخواستِ باز کردن می‌دهد')
+
+  // ۳) قطعِ همه و بعد نوبت
+  const ghostOn = await host.call('voice:ghost', { on: true })
+  assert.equal(ghostOn.ok, true, ghostOn.error)
+  await p2.until((s) => s.voiceControl.ghost === true, 'قطعِ همه به همه می‌رسد')
+  const ghostOpen = await p2.call('voice:set', { mic: true })
+  assert.equal(ghostOpen.ok, false, 'قطعِ همه میکروفون را می‌بندد')
+  const wrongTurn = await p2.call('voice:turn', { playerId: p3.state.you.id })
+  assert.equal(wrongTurn.ok, false, 'غیرمیزبان نوبت نمی‌دهد')
+  await host.call('voice:turn', { playerId: p2.state.you.id })
+  await p2.until(
+    (s) => s.players.find((p) => p.id === p2.state.you.id)?.voice.turn === true,
+    'نوبت به بازیکن می‌رسد',
+  )
+  await p3.until(
+    (s) => s.voiceControl.turnId === p2.state.you.id && s.voiceControl.turnName.length > 0,
+    'همه نوبت را می‌بینند',
+  )
+  const turnOpen = await p2.call('voice:set', { mic: true })
+  assert.equal(turnOpen.ok, true, turnOpen.error)
+  const ghostOff = await host.call('voice:ghost', { on: false })
+  assert.equal(ghostOff.ok, true, ghostOff.error)
+  await p2.until((s) => s.voiceControl.ghost === false, 'پایانِ قطعِ همه')
+  log('قطعِ همه و نوبت‌دادنِ یکی‌یکی کار کرد؛ نوبت برای همه دیده می‌شود')
+
   // پیام خصوصی: فقط دو طرف
   const dmText = 'رازِ من: عکس ساعت ۲۲:۰۴ را نشان می‌دهد.'
   const dmAck = await host.call('dm:send', { to: j2.playerId, text: dmText })
