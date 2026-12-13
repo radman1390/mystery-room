@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { BoardSnapshot, GameState } from '../types'
 import { emitAck } from '../lib/socket'
+import { reportWork } from '../lib/account'
+import Picker from './Picker'
 import { fa } from '../lib/fa'
 import {
   HL_COLORS,
@@ -165,6 +167,17 @@ function DocsTab({
 
   const fragments = state.you.card
   const open = highlights.find((one) => one.id === openHl) ?? null
+
+  // دیدنِ هر مدرک یک بار به سرور خبر داده می‌شود؛ امتیازش را سرور حساب می‌کند.
+  const reported = useRef(new Set<string>())
+  useEffect(() => {
+    for (const fragment of fragments) {
+      const key = `${state.code}:${state.you.id}:${fragment.id}`
+      if (reported.current.has(key)) continue
+      reported.current.add(key)
+      reportWork('clue', fragment.id)
+    }
+  }, [fragments, state.code, state.you.id])
   const openNote = open ? notes.find((note) => note.hlId === open.id) ?? null : null
 
   useEffect(() => {
@@ -225,6 +238,7 @@ function DocsTab({
       at: Date.now(),
     }
     update((current) => ({ ...current, highlights: [...current.highlights, highlight] }))
+    reportWork('highlight', highlight.id)
     window.getSelection()?.removeAllRanges()
     setSelection(null)
     setStatus('هایلایت ثبت شد. روی هایلایت بزن تا یادداشت وصل کنی.')
@@ -244,6 +258,7 @@ function DocsTab({
           ),
         }
       }
+      reportWork('note')
       return { ...current, notes: [...current.notes, { id: newId('n'), text, at: Date.now(), hlId: open.id }] }
     })
     setStatus('یادداشت به هایلایت وصل شد.')
@@ -454,6 +469,7 @@ function NotesTab({ notes, update }: { notes: ReturnType<typeof useDetective>['d
     const text = draft.trim()
     if (!text) return
     update((current) => ({ ...current, notes: [{ id: newId('n'), text, at: Date.now() }, ...current.notes] }))
+    reportWork('note')
     setDraft('')
   }
 
@@ -690,26 +706,18 @@ function MapTab({
       <section className="det-section">
         <h4>خط بین دو اتاق</h4>
         <div className="det-link-form">
-          <label>
-            از
-            <select className="det-input" value={from} onChange={(event) => setFrom(event.target.value as RoomId)}>
-              {ROOMS.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            به
-            <select className="det-input" value={to} onChange={(event) => setTo(event.target.value as RoomId)}>
-              {ROOMS.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Picker
+            label="از"
+            value={from}
+            onChange={(next) => setFrom(next as RoomId)}
+            options={ROOMS.map((room) => ({ value: room.id, label: room.label }))}
+          />
+          <Picker
+            label="به"
+            value={to}
+            onChange={(next) => setTo(next as RoomId)}
+            options={ROOMS.map((room) => ({ value: room.id, label: room.label }))}
+          />
           <label>
             زمان
             <input
