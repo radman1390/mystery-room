@@ -320,3 +320,302 @@
   margin-inline-start: auto;
   flex: 0 0 auto;
 }
+
+/* ---------------------------------------------- کنترلِ صدای میزبان (مرحلهٔ ۳) */
+
+.hv-open {
+  font-size: 0.72rem;
+}
+
+.host-voice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(224, 176, 112, 0.28);
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(224, 176, 112, 0.07), rgba(0, 0, 0, 0.18));
+  font-size: 0.72rem;
+}
+
+.hv-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dim);
+}
+
+.hv-field select {
+  min-height: 32px;
+  padding: 0 0.4rem;
+  border: 1px solid rgba(224, 176, 112, 0.24);
+  border-radius: 8px;
+  background: rgba(18, 14, 12, 0.9);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+.hv-btn {
+  min-height: 32px;
+  padding: 0 0.7rem;
+  border: 1px solid rgba(224, 176, 112, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: 0.16s ease;
+}
+
+.hv-btn:hover {
+  border-color: rgba(224, 176, 112, 0.6);
+}
+
+.hv-btn.is-on {
+  border-color: rgba(224, 176, 112, 0.85);
+  background: rgba(224, 176, 112, 0.2);
+}
+
+.hv-btn.is-danger {
+  border-color: rgba(200, 48, 47, 0.55);
+  color: #f0bdb8;
+}
+
+.hv-btn.is-small {
+  min-height: 26px;
+  padding: 0 0.5rem;
+  font-size: 0.66rem;
+}
+
+.hv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hv-turns,
+.hv-asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hv-turn {
+  min-height: 28px;
+  padding: 0 0.65rem;
+  border: 1px dashed rgba(224, 176, 112, 0.4);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.hv-turn.is-on {
+  border-style: solid;
+  border-color: rgba(143, 180, 137, 0.8);
+  background: rgba(143, 180, 137, 0.18);
+  color: #e6f1e0;
+}
+
+.hv-asks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  color: var(--dim);
+}
+
+.hv-asks li.is-ask {
+  border-color: rgba(224, 176, 112, 0.5);
+  color: #eddfc2;
+}
+
+/* ------------------------------------------- نشانگرِ نوبت و پیام‌های رو-به-بازیکن */
+
+.turn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(224, 176, 112, 0.35);
+  border-radius: 999px;
+  background: rgba(224, 176, 112, 0.08);
+  color: #eddfc2;
+  font-size: 0.66rem;
+}
+
+.turn-chip.is-mine {
+  border-color: rgba(143, 180, 137, 0.85);
+  background: rgba(143, 180, 137, 0.18);
+  color: #eaf4e4;
+}
+
+.voice-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.voice-banner {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(22, 17, 14, 0.82);
+  font-size: 0.76rem;
+  line-height: 1.9;
+}
+
+.voice-banner p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.voice-banner strong {
+  color: var(--text);
+}
+
+.voice-banner.is-request {
+  border-color: rgba(224, 176, 112, 0.5);
+}
+
+.voice-banner.is-locked {
+  border-color: rgba(200, 48, 47, 0.45);
+}
+
+.voice-banner.is-turn {
+  border-color: rgba(143, 180, 137, 0.6);
+  background: rgba(30, 40, 30, 0.4);
+}
+
+.vb-ico {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.vb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vb-btn {
+  min-height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.vb-btn.is-main {
+  border-color: rgba(224, 176, 112, 0.6);
+  background: rgba(224, 176, 112, 0.14);
+  color: var(--text);
+}
+
+.vb-note {
+  font-size: 0.68rem;
+  color: var(--amber);
+}
+
+/* نشانگرهای تازه روی صدای هر بازیکن */
+.vb.is-request {
+  border-color: rgba(224, 176, 112, 0.6);
+  color: #eddfc2;
+}
+
+.vb.is-locked {
+  border-color: rgba(200, 48, 47, 0.55);
+  color: #f0bdb8;
+}
+
+.vb.is-turn {
+  border-color: rgba(143, 180, 137, 0.85);
+  background: rgba(143, 180, 137, 0.16);
+  color: #eaf4e4;
+}
+
+.p-avatar[data-voice='mic'] .p-voice {
+  background: rgba(143, 180, 137, 0.3);
+}
+
+/* ------------------------------------------------------- حالتِ استریمر */
+
+.streamer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 0.6rem;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: none;
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.streamer-btn em {
+  font-style: normal;
+}
+
+.streamer-btn.is-on {
+  border-style: solid;
+  border-color: rgba(224, 176, 112, 0.7);
+  background: rgba(224, 176, 112, 0.14);
+  color: #eddfc2;
+}
+
+.is-streamer .p-avatar,
+.is-streamer .avatar {
+  filter: blur(6px);
+}
+
+.is-streamer .p-avatar .p-voice {
+  filter: none;
+}
+
+@media (max-width: 640px) {
+  .streamer-btn em {
+    display: none;
+  }
+
+  .host-voice {
+    font-size: 0.7rem;
+  }
+
+  .hv-field select {
+    max-width: 9rem;
+  }
+}
