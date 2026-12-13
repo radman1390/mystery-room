@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clearSession, emitAck, loadLastCode, loadSession, saveSession, socket } from './lib/socket'
 import { guideWasSeen, markGuideSeen } from './lib/guide'
 import { useRoomAudio } from './lib/roomAudio'
 import { useVoice } from './lib/voice'
+import { loadStreamer, maskState, saveStreamer } from './lib/streamer'
 import type { ChatMessage, GameState, Phase } from './types'
 import Home from './components/Home'
 import Room from './components/Room'
@@ -18,10 +19,15 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false)
   const sessionRef = useRef(loadSession())
   const phaseRef = useRef<Phase | null>(null)
+  // حالتِ استریمر: اسم‌های واقعی پنهان می‌شوند و بعد از رفرش می‌ماند.
+  const [streamer, setStreamer] = useState(loadStreamer)
+  // همان وضعیت، با اسم‌های پنهان؛ یک بار ساخته می‌شود تا هوکِ صدا آرام بماند.
+  const view = useMemo(() => (state ? maskState(state, streamer) : null), [state, streamer])
   // یک عنصرِ صدا برای کلِ اتاق؛ با عوض شدنِ مرحله یا بستنِ راهنما قطع نمی‌شود.
   const roomAudio = useRoomAudio(state)
   // صدای زندهٔ بازیکن‌ها؛ در هر مرحله روشن است و به راوی کاری ندارد.
-  const voice = useVoice(state, (message) => setToast(message))
+  // اسم‌ها آن‌قدر پنهان می‌مانند که پیام‌های صدا هم اسمِ واقعی نشان ندهند.
+  const voice = useVoice(view, (message) => setToast(message))
 
   useEffect(() => {
     const onState = (next: GameState) => {
@@ -153,19 +159,26 @@ export default function App() {
       <div className="app-grain" aria-hidden="true" />
       <div className="app-vignette" aria-hidden="true" />
 
-      {state ? (
+      {view ? (
         <Room
-          state={state}
+          state={view}
           onLeave={handleLeave}
           toast={showError}
           online={online}
           live={live}
           liveEver={liveEver}
           onOpenGuide={openGuide}
-          audio={roomAudio.audio ?? state.audio}
+          audio={roomAudio.audio ?? view.audio}
           audioBlocked={roomAudio.blocked}
           onResumeAudio={roomAudio.resume}
           voice={voice}
+          streamer={streamer}
+          onToggleStreamer={() =>
+            setStreamer((prev) => {
+              saveStreamer(!prev)
+              return !prev
+            })
+          }
         />
       ) : (
         <Home
