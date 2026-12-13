@@ -71,6 +71,37 @@ function uniqueTitles(cards) {
   return cards.flatMap((fragments) => fragments.map((f) => f.title))
 }
 
+// یک پروندهٔ کامل را از اتاقِ انتظار تا برگشت به اتاقِ انتظار می‌برد.
+async function playCase(clients, { from = 'lobby' } = {}) {
+  const host = clients[0]
+  if (from === 'lobby') {
+    await host.call('game:advance')
+    await host.until((s) => s.phase === 'briefing', 'briefing')
+    await host.call('game:advance')
+    await host.until((s) => s.phase === 'secrets', 'secrets')
+  }
+  await Promise.all(clients.map((c) => c.call('secret:ready')))
+  await host.until((s) => s.phase === 'discussion', 'discussion')
+  await host.call('game:advance')
+  await host.until((s) => s.phase === 'choice', 'choice')
+  for (const c of clients) await c.call('game:choice', { a: 'study', b: 'colonel' })
+  await host.until((s) => s.choice.votedCount === clients.length, 'choice votes')
+  await host.call('game:advance')
+  await host.until((s) => s.phase === 'vote', 'vote')
+  for (const [index, c] of clients.entries()) {
+    const other = clients[(index + 1) % clients.length]
+    await c.call('game:vote', { culprit: 'parvaneh', misleader: other.state.you.id })
+  }
+  await host.until((s) => s.vote.votedCount === clients.length, 'votes')
+  await host.call('game:advance')
+  await host.until((s) => s.phase === 'reveal', 'reveal')
+  host.revealSnapshot = host.state.reveal
+  await host.call('game:advance')
+  await host.until((s) => s.phase === 'scores', 'scores')
+  await host.call('game:advance')
+  await host.until((s) => s.phase === 'lobby', 'back to lobby')
+}
+
 async function main() {
   console.log('\n— اتاقِ سه‌نفره —')
   const host = await Client.connect()
@@ -509,6 +540,192 @@ async function main() {
 
   h2.close()
   p2b.close()
+
+  // ------------------------------------------- مرحلهٔ ۴: حساب، مهمان، امتیاز
+  console.log('\n— مهمان، حساب و لیدربردِ هفتگی —')
+
+  const guestIdA = 'guest-flow-aaaa'
+  const guestIdB = 'guest-flow-bbbb'
+  const gHost = await Client.connect()
+  const g2 = await Client.connect()
+  const gRoom = await gHost.call('room:create', {
+    name: 'مهمان‌یک',
+    targetPlayers: 2,
+    auth: { guestId: guestIdA },
+  })
+  assert.equal(gRoom.ok, true, gRoom.error)
+  const gJoin = await g2.call('room:join', {
+    code: gRoom.code,
+    name: 'مهمان‌دو',
+    auth: { guestId: guestIdB },
+  })
+  assert.equal(gJoin.ok, true, gJoin.error)
+  await gHost.until((s) => s.players.length === 2, 'two guests')
+
+  const guestPair = [gHost, g2]
+  await playCase(guestPair)
+  await playCase(guestPair)
+  log('مهمان دو پرونده بازی کرد')
+
+  const guestMe = await gHost.call('account:me', { guestId: guestIdA })
+  assert.equal(guestMe.ok, true, guestMe.error)
+  assert.equal(guestMe.account, null, 'مهمان حساب ندارد')
+  assert.equal(guestMe.guest.cases, 2, 'پرونده‌های مهمان شمرده شد')
+  assert.equal(guestMe.guest.blocked, true, 'مهمانِ دو‌پرونده‌ای مسدود است')
+  log('سقفِ دو پروندهٔ مهمان شمرده شد')
+
+  // شروعِ پروندهٔ سوم برای مهمان رد می‌شود — فقط سرور تصمیم می‌گیرد
+  const thirdTry = await gHost.call('game:advance')
+  assert.equal(thirdTry.ok, false, 'پروندهٔ سوم برای مهمان شروع نمی‌شود')
+  assert.equal(thirdTry.reason, 'guest-limit')
+  assert.match(thirdTry.error, /حساب بساز/, 'پیامِ محترمانهٔ ساختِ حساب')
+  log('پروندهٔ سوم مهمان با پیامِ «حساب بساز» رد شد')
+
+  // ثبت‌نام: پرونده‌های مهمان روی حساب می‌آیند
+  const newEmail = `flow-${Date.now()}@example.com`
+  const signup = await gHost.call('auth:signup', {
+    email: newEmail,
+    password: 'kalam1234',
+    name: 'سارا',
+    guestId: guestIdA,
+  })
+  assert.equal(signup.ok, true, signup.error)
+  assert.ok(signup.token, 'توکنِ نشست برگشت')
+  assert.equal(signup.mergedCases, 2, 'پرونده‌های مهمان به حساب منتقل شد')
+  const token = signup.token
+  log('ثبت‌نام انجام شد و دو پروندهٔ مهمان حفظ شد')
+
+  const meAfter = await gHost.call('account:me', { token })
+  assert.equal(meAfter.account.name, 'سارا')
+  assert.equal(meAfter.stats.cases, 2, 'تعدادِ پرونده روی حساب است')
+  const guestAfter = await gHost.call('account:me', { guestId: guestIdA })
+  assert.equal(guestAfter.guest.cases, 0, 'پرونده‌های مهمان خالی شد')
+  log('پرونده‌ها روی حساب نشستند')
+
+  // رمزِ اشتباه و ورودِ درست و خروج
+  const badLogin = await gHost.call('auth:login', { email: newEmail, password: 'ghalat-999' })
+  assert.equal(badLogin.ok, false, 'رمزِ اشتباه رد می‌شود')
+  const goodLogin = await gHost.call('auth:login', { email: newEmail, password: 'kalam1234' })
+  assert.equal(goodLogin.ok, true, goodLogin.error)
+  assert.ok(goodLogin.token !== token, 'نشستِ تازه توکنِ تازه دارد')
+  await gHost.call('auth:logout', { token: goodLogin.token })
+  const afterLogout = await gHost.call('account:me', { token: goodLogin.token })
+  assert.equal(afterLogout.account, null, 'خروج نشست را می‌بندد')
+  log('ورود/خروج و ردِ رمزِ اشتباه')
+
+  // امتیازِ پرونده: با حساب، و فقط از کارهای واقعی
+  const aHost = await Client.connect()
+  const a2 = await Client.connect()
+  const accRoom = await aHost.call('room:create', {
+    name: 'سارای حساب‌دار',
+    targetPlayers: 2,
+    auth: { token, guestId: guestIdA },
+  })
+  assert.equal(accRoom.ok, true, accRoom.error)
+  const aJoin = await a2.call('room:join', {
+    code: accRoom.code,
+    name: 'هم‌بازی',
+    auth: { guestId: guestIdB },
+  })
+  assert.equal(aJoin.ok, true, aJoin.error)
+  await aHost.until((s) => s.players.length === 2, 'two players with account')
+  assert.equal(aHost.state.you.account, true, 'وضعیت می‌گوید حساب دارد')
+
+  const before = await aHost.call('board:weekly', { token })
+  const beforePoints = before.top.find((row) => row.name === 'سارا')?.points ?? 0
+
+  await aHost.call('game:advance')
+  await aHost.until((s) => s.phase === 'briefing', 'briefing with account')
+  await aHost.call('game:advance')
+  await aHost.until((s) => s.phase === 'secrets', 'secrets with account')
+  const myFragmentId = aHost.state.you.card[0]?.id ?? ''
+  assert.ok(myFragmentId, 'کارتِ شخصی رسید')
+
+  // کارِ واقعی: دیدنِ سرنخ، هایلایت و یادداشت
+  const clueAck = await aHost.call('case:progress', { kind: 'clue', id: myFragmentId })
+  assert.equal(clueAck.ok, true, clueAck.error)
+  await aHost.call('case:progress', { kind: 'highlight' })
+  await aHost.call('case:progress', { kind: 'note' })
+
+  // سرنخی که مالِ این بازیکن نیست پذیرفته نمی‌شود
+  const foreignClue = await aHost.call('case:progress', { kind: 'clue', id: 'not-my-card' })
+  assert.equal(foreignClue.ok, false, 'سرنخِ بیگانه رد می‌شود')
+  log('کارهای واقعیِ دفترِ کارآگاه به سرور رسید')
+
+  await playCase([aHost, a2], { from: 'secrets' })
+  const revealPoints = aHost.revealSnapshot?.ballots.find((b) => b.playerId === aHost.state.you.id)?.points
+  assert.ok(revealPoints > 0, 'سرور امتیازِ پرونده را حساب کرد')
+
+  const board = await aHost.call('board:weekly', { token })
+  assert.equal(board.ok, true, board.error)
+  const mine = board.top.find((row) => row.name === 'سارا')
+  assert.ok(mine, 'اسمِ حساب در لیدربردِ هفته است')
+  assert.ok(mine.points > 0, 'امتیازِ پرونده ثبت شد')
+  assert.equal(mine.points - beforePoints, revealPoints, 'امتیازِ تازه همان امتیازِ سرور است')
+  log(`امتیازِ پرونده ثبت شد: ${revealPoints}`)
+
+  // کلاینت نمی‌تواند امتیاز بفرستد
+  const cheat = await aHost.call('case:progress', { kind: 'points', points: 9999 })
+  assert.equal(cheat.ok, false, 'امتیازِ دستی از کلاینت رد می‌شود')
+  const cheatClue = await aHost.call('case:progress', { kind: 'clue', id: 'x', points: 9999 })
+  assert.equal(cheatClue.ok, false, 'سرنخِ ساختگی با امتیاز رد می‌شود')
+  const boardAgain = await aHost.call('board:weekly', { token })
+  assert.equal(boardAgain.top.find((row) => row.name === 'سارا').points, mine.points, 'امتیاز عوض نشد')
+  log('امتیازِ دستی از کلاینت رد شد')
+
+  // جدولِ ده‌نفره و صفر شدنِ هفته — اگر ساعتِ تست روشن باشد
+  let health = {}
+  try {
+    health = await (await fetch(`${URL}/healthz`)).json()
+  } catch {
+    health = {}
+  }
+
+  // هفتهٔ ایران از شنبه شروع می‌شود: کلیدِ شنبه و جمعه یکی است، یکشنبه نه.
+  const { weekKey, weekStartMs } = await import('../server/accounts.js')
+  const saturdayNoon = Date.UTC(2026, 11, 12, 8, 30) // شنبه ۱۲ دسامبر ۲۰۲۶، ۱۲:۰۰ تهران
+  const sundayNoon = Date.UTC(2026, 11, 13, 8, 30)
+  const fridayNoon = Date.UTC(2026, 11, 18, 8, 30)
+  const nextSaturday = Date.UTC(2026, 11, 19, 8, 30)
+  assert.equal(weekKey(saturdayNoon), weekKey(sundayNoon), 'شنبه و یکشنبه یک هفته‌اند')
+  assert.equal(weekKey(saturdayNoon), weekKey(fridayNoon), 'جمعه هنوز همان هفته است')
+  assert.notEqual(weekKey(saturdayNoon), weekKey(nextSaturday), 'شنبهٔ بعد هفتهٔ تازه است')
+  assert.equal(new Date(weekStartMs(saturdayNoon)).getUTCDay(), 5, 'شروعِ هفته شنبه است (UTC ۵ بعد از نیمه‌شب)')
+  log('هفته از شنبهٔ ۰۰:۰۰ تهران شروع می‌شود')
+
+  if (!health.test) {
+    console.log('  · ساعتِ تست خاموش است؛ بخشِ صفر شدنِ هفته رد شد (MYSTERY_TEST=1).')
+  } else {
+    const weekNow = board.week
+    for (let i = 1; i <= 12; i += 1) {
+      await aHost.call('test:seed', { name: `بازیکن${i}`, points: 1000 + i, owner: `seed:${i}` })
+    }
+    const full = await aHost.call('board:weekly', { token })
+    assert.equal(full.top.length, 10, 'فقط ده نفرِ اول')
+    for (let i = 1; i < 10; i += 1) {
+      assert.ok(full.top[i - 1].points >= full.top[i].points, 'جدول نزولی است')
+    }
+    assert.equal(full.top[0].points, 1012, 'بیشترین امتیاز اول است')
+    log('لیدربرد ده نفرِ اول را نزولی نشان می‌دهد')
+
+    // هفتهٔ بعد: جدولِ خالی و آرشیوِ هفتهٔ قبل
+    const shifted = await aHost.call('test:clock', { shiftMs: 8 * 24 * 60 * 60 * 1000 })
+    assert.equal(shifted.ok, true, shifted.error)
+    const nextWeek = await aHost.call('board:weekly', { token })
+    assert.notEqual(nextWeek.week, weekNow, 'کلیدِ هفته عوض شد')
+    assert.equal(nextWeek.top.length, 0, 'هفتهٔ نو از صفر شروع می‌شود')
+    const archived = await aHost.call('test:archived', { week: weekNow })
+    assert.ok(archived.archived, 'هفتهٔ قبل آرشیو شد')
+    assert.equal(archived.archived.rows[0].points, 1012, 'آرشیو همان امتیازها را دارد')
+    log('هفتهٔ قبل آرشیو شد و هفتهٔ نو صفر است')
+    await aHost.call('test:clock', { shiftMs: 0 })
+  }
+
+  gHost.close()
+  g2.close()
+  aHost.close()
+  a2.close()
+
   console.log('\nهمهٔ بررسی‌ها موفق بود.\n')
   process.exit(0)
 }
