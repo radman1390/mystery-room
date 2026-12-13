@@ -4,10 +4,19 @@ import { guideWasSeen, markGuideSeen } from './lib/guide'
 import { useRoomAudio } from './lib/roomAudio'
 import { useVoice } from './lib/voice'
 import { loadStreamer, maskState, saveStreamer } from './lib/streamer'
+import {
+  fetchBoard,
+  fetchMe,
+  logout as apiLogout,
+  type AccountMe,
+  type WeeklyBoard,
+} from './lib/account'
 import type { ChatMessage, GameState, Phase } from './types'
 import Home from './components/Home'
 import Room from './components/Room'
 import Guide from './components/Guide'
+import Auth from './components/Auth'
+import Account from './components/Account'
 
 export default function App() {
   const [state, setState] = useState<GameState | null>(null)
@@ -17,6 +26,11 @@ export default function App() {
   const [live, setLive] = useState(socket.live)
   const [liveEver, setLiveEver] = useState(socket.liveSeen)
   const [guideOpen, setGuideOpen] = useState(false)
+  // حساب، امتیازِ هفته و لیدربرد — همه از سرور
+  const [me, setMe] = useState<AccountMe | null>(null)
+  const [board, setBoard] = useState<WeeklyBoard | null>(null)
+  const [screen, setScreen] = useState<'home' | 'account'>('home')
+  const [authOpen, setAuthOpen] = useState(false)
   const sessionRef = useRef(loadSession())
   const phaseRef = useRef<Phase | null>(null)
   // حالتِ استریمر: اسم‌های واقعی پنهان می‌شوند و بعد از رفرش می‌ماند.
@@ -114,6 +128,22 @@ export default function App() {
 
   const openGuide = useCallback(() => setGuideOpen(true), [])
 
+  const refreshAccount = useCallback(async () => {
+    const [nextMe, nextBoard] = await Promise.all([fetchMe(), fetchBoard()])
+    setMe(nextMe)
+    setBoard(nextBoard)
+  }, [])
+
+  useEffect(() => {
+    void refreshAccount()
+  }, [refreshAccount])
+
+  // مرحله عوض شد یا بازی شروع شد → امتیازها ممکن است عوض شده باشند.
+  useEffect(() => {
+    if (!state) return
+    if (state.phase === 'scores' || state.phase === 'reveal') void refreshAccount()
+  }, [state?.phase, refreshAccount])
+
   useEffect(() => {
     if (!toast) return
     const id = window.setTimeout(() => setToast(null), 3800)
@@ -151,6 +181,19 @@ export default function App() {
     sessionRef.current = null
     clearSession()
     setState(null)
+    setScreen('home')
+    void refreshAccount()
+  }
+
+  const handleSignedIn = () => {
+    setAuthOpen(false)
+    void refreshAccount()
+  }
+
+  const handleLogout = async () => {
+    await apiLogout()
+    setScreen('home')
+    await refreshAccount()
   }
 
   return (
@@ -180,6 +223,14 @@ export default function App() {
             })
           }
         />
+      ) : screen === 'account' ? (
+        <Account
+          me={me}
+          board={board}
+          onBack={() => setScreen('home')}
+          onLogout={() => void handleLogout()}
+          onOpenAuth={() => setAuthOpen(true)}
+        />
       ) : (
         <Home
           onCreate={handleCreate}
@@ -188,6 +239,21 @@ export default function App() {
           online={online}
           initialCode={new URLSearchParams(window.location.search).get('room') ?? loadLastCode()}
           onOpenGuide={openGuide}
+          account={me?.account ?? null}
+          board={board}
+          guest={me?.guest ?? null}
+          googleReady={Boolean(me?.googleReady)}
+          onOpenAuth={() => setAuthOpen(true)}
+          onOpenAccount={() => setScreen('account')}
+          onRefreshBoard={() => void refreshAccount()}
+        />
+      )}
+
+      {authOpen && (
+        <Auth
+          googleReady={Boolean(me?.googleReady)}
+          onClose={() => setAuthOpen(false)}
+          onDone={handleSignedIn}
         />
       )}
 
