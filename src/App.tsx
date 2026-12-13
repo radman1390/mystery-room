@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clearSession, emitAck, loadLastCode, loadSession, saveSession, socket } from './lib/socket'
+import { clearLastRoom, clearSession, emitAck, loadLastCode, loadSession, saveSession, socket } from './lib/socket'
 import { guideWasSeen, markGuideSeen } from './lib/guide'
 import { useRoomAudio } from './lib/roomAudio'
 import { useVoice } from './lib/voice'
@@ -180,6 +180,17 @@ export default function App() {
     socket.emit('room:leave')
     sessionRef.current = null
     clearSession()
+    // کدِ اتاق از حافظه و از آدرس پاک شود تا بازگشتِ خودکار به اتاق رخ ندهد.
+    clearLastRoom()
+    try {
+      const url = new URL(window.location.href)
+      if (url.searchParams.has('room')) {
+        url.searchParams.delete('room')
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+      }
+    } catch {
+      /* بی‌اهمیت */
+    }
     setState(null)
     setScreen('home')
     void refreshAccount()
