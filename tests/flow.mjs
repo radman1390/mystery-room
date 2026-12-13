@@ -721,6 +721,37 @@ async function main() {
     await aHost.call('test:clock', { shiftMs: 0 })
   }
 
+  // ------------------------------------------ انقضای نشست و سدِ تلاش
+  console.log('\n— نشستِ منقضی و سدِ تلاش —')
+  const { createAccountApi, SESSION_TTL_MS } = await import('../server/accounts.js')
+  const { createMemoryStore } = await import('../server/memoryStore.js')
+  const unitStore = createMemoryStore()
+  const unitApi = createAccountApi(unitStore)
+  const unitEmail = `unit-${Date.now()}@example.com`
+  const unitSignup = await unitApi.signup({ email: unitEmail, password: 'kalam1234', name: 'تست' })
+  assert.equal(unitSignup.ok, true, unitSignup.error)
+
+  const oldToken = 'expired-token-abcdef'
+  await unitStore.createSession(oldToken, unitSignup.account.id, Date.now() - SESSION_TTL_MS - 1000)
+  assert.equal(await unitStore.sessionUser(oldToken), null, 'نشستِ کهنه رد می‌شود')
+  const freshToken = 'fresh-token-abcdef'
+  await unitStore.createSession(freshToken, unitSignup.account.id)
+  assert.ok(await unitStore.sessionUser(freshToken), 'نشستِ تازه کار می‌کند')
+  log('نشست بیشتر از سی روز رد می‌شود')
+
+  let blocked = ''
+  for (let i = 0; i < 14; i += 1) {
+    const res = await unitApi.login({ email: unitEmail, password: 'ghalat-999', ip: '10.0.0.9' })
+    if (/زیاد/.test(res.error ?? '')) {
+      blocked = res.error
+      break
+    }
+  }
+  assert.ok(blocked, 'تلاش‌های زیاد روی ورود محدود می‌شود')
+  const withOtherIp = await unitApi.login({ email: unitEmail, password: 'kalam1234', ip: '10.0.0.10' })
+  assert.equal(withOtherIp.ok, true, 'IPِ دیگر بسته نیست و رمزِ درست کار می‌کند')
+  log('تلاشِ زیاد روی ورود محدود شد و پیامِ فارسی داد')
+
   gHost.close()
   g2.close()
   aHost.close()
