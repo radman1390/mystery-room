@@ -33,6 +33,34 @@ app.get('/healthz', (_req, res) => {
   })
 })
 
+/** فهرستِ ICE: اول کلیدهای محیطی، بعد TURNِ عمومی Open Relay. */
+function iceServers() {
+  const servers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
+  const url = String(process.env.TURN_URL ?? '').trim()
+  if (url) {
+    const urls = url
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean)
+    const username = String(process.env.TURN_USER ?? '').trim()
+    const credential = String(process.env.TURN_PASS ?? '').trim()
+    if (urls.length > 0) {
+      servers.unshift(username && credential ? { urls, username, credential } : { urls })
+      return servers
+    }
+  }
+  servers.push({
+    urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443'],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  })
+  return servers
+}
+
+app.get('/api/ice', (_req, res) => {
+  res.json({ ok: true, iceServers: iceServers() })
+})
+
 // ورود با گوگل آماده است ولی بدونِ کلیدِ OAuth روشن نمی‌شود.
 app.get('/api/auth/google', (_req, res) => {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
