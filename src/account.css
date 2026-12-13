@@ -1,0 +1,623 @@
+/* ---------------------------------------------------------------------------
+   حساب کاربری، لیدربردِ هفتگی و صفحهٔ حساب — همان کاغذ و همان نور
+   --------------------------------------------------------------------------- */
+
+.ac-home-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 auto 10px;
+  width: 100%;
+  max-width: 620px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(26, 22, 19, 0.72);
+}
+
+.ac-hello {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.ac-hello strong {
+  color: var(--amber-bright);
+}
+
+.ac-bar-btn {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  font-size: 13px;
+  min-height: 36px;
+}
+
+.ac-google-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.85;
+}
+
+.ac-google-small em {
+  font-style: normal;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+
+/* --------------------------------------------------------------- لیدربرد */
+
+.ac-board {
+  width: 100%;
+  max-width: 620px;
+  margin: 22px auto 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(30, 25, 21, 0.9), rgba(20, 17, 14, 0.9));
+}
+
+.ac-board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+}
+
+.ac-board-head h2 {
+  margin: 2px 0 0;
+  font-size: 19px;
+  color: var(--text);
+}
+
+.ac-kicker {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber-deep);
+}
+
+.ac-week {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.ac-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ac-row {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+}
+
+.ac-row.is-you {
+  margin-top: 10px;
+  border-color: var(--line-strong);
+  background: rgba(224, 176, 112, 0.08);
+}
+
+.ac-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 13px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.ac-rank.is-top {
+  color: var(--ink);
+  background: var(--amber);
+  border-color: var(--amber);
+  font-weight: 700;
+}
+
+.ac-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.ac-name em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--dim);
+  margin-inline-start: 8px;
+}
+
+.ac-points {
+  color: var(--amber-bright);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+.ac-muted {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.9;
+  margin: 0;
+}
+
+.ac-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--amber);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------- پنجرهٔ حساب */
+
+.ac-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 3, 2, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.ac-sheet {
+  width: min(440px, 100%);
+  max-height: min(88vh, 720px);
+  overflow: auto;
+  padding: 22px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, #211b16, #17130f);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+.ac-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ac-sheet-head h2 {
+  margin: 4px 0 6px;
+  font-size: 22px;
+  color: var(--text);
+}
+
+.ac-sheet-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ac-close {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ac-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0 14px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ac-tabs button {
+  flex: 1;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ac-tabs button.is-active {
+  background: rgba(224, 176, 112, 0.16);
+  color: var(--amber-bright);
+}
+
+.ac-form {
+  display: grid;
+  gap: 12px;
+}
+
+.ac-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(200, 48, 47, 0.4);
+  background: rgba(155, 27, 34, 0.18);
+  color: #f0c3c1;
+  font-size: 13px;
+}
+
+.ac-google {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.ac-google-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ac-google-btn span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ac-google-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ac-google p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--dim);
+}
+
+.ac-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  line-height: 1.9;
+  color: var(--dim);
+}
+
+/* -------------------------------------------------------- صفحهٔ حساب */
+
+.ac-page {
+  min-height: 100vh;
+  padding: 40px 16px 60px;
+  display: flex;
+  justify-content: center;
+}
+
+.ac-page-inner {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.ac-page-head h1 {
+  margin: 6px 0 6px;
+  font-size: 30px;
+  color: var(--text);
+}
+
+.ac-page-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.ac-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ac-stat {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(26, 22, 19, 0.7);
+  display: grid;
+  gap: 4px;
+}
+
+.ac-stat span {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.ac-stat strong {
+  font-size: 22px;
+  color: var(--amber-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-guest {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--line-strong);
+}
+
+.ac-guest p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--text-soft);
+}
+
+/* ------------------------------------------------------------ منوی سفارشی */
+
+.picker {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.picker-label {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.picker-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.picker-btn:hover {
+  border-color: var(--amber-deep);
+}
+
+.picker[data-open='1'] .picker-btn {
+  border-color: var(--amber);
+  background: rgba(224, 176, 112, 0.1);
+  transform: translateY(-1px);
+}
+
+.picker-btn:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.picker-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-value.is-empty {
+  color: var(--dim);
+}
+
+.picker-caret {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-inline: 5px solid transparent;
+  border-top: 6px solid var(--amber-deep);
+  transition: transform 180ms ease;
+}
+
+.picker[data-open='1'] .picker-caret {
+  transform: rotate(180deg);
+}
+
+.picker-list {
+  position: absolute;
+  z-index: 30;
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, #241d17, #191410);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  animation: picker-in 170ms ease-out;
+  outline: none;
+}
+
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  color: var(--text-soft);
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0;
+  animation: picker-item-in 200ms ease-out forwards;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+@keyframes picker-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.picker-item.is-active {
+  background: rgba(224, 176, 112, 0.14);
+  color: var(--text);
+  transform: translateX(-2px);
+}
+
+.picker-item.is-selected {
+  color: var(--amber-bright);
+}
+
+.picker-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-item-hint {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.picker-tick {
+  margin-inline-start: auto;
+  font-size: 11px;
+  color: var(--amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker-list,
+  .picker-item {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 520px) {
+  .picker-list {
+    position: fixed;
+    inset-inline: 10px;
+    top: auto;
+    bottom: 10px;
+    max-height: 60vh;
+  }
+}
+
+/* صفحهٔ اول: یک ستون، به ترتیبِ خواسته‌شده
+   عنوان → کارتِ پرونده → کادرِ حساب/مهمان → لیدربرد → ساخت/ورود با کد */
+.home-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  max-width: 720px;
+}
+
+.home-inner .hero,
+.home-inner .entry {
+  width: 100%;
+}
+
+.home-inner .ac-home-bar {
+  margin: 4px 0 0;
+  max-width: none;
+}
+
+.home-inner .ac-board {
+  margin: 4px 0 0;
+  max-width: none;
+}
+
+.home-inner .entry {
+  margin-top: 4px;
+}
+
+@media (max-width: 480px) {
+  .ac-board {
+    padding: 16px 14px;
+  }
+
+  .ac-row {
+    grid-template-columns: 32px 1fr auto;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .ac-hello {
+    font-size: 13px;
+  }
+
+  .ac-stats {
+    grid-template-columns: 1fr;
+  }
+}
